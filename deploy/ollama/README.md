@@ -8,20 +8,20 @@
 
 ## Команды
 
-###1. Кластер
+### 1. Кластер
 
 kind create cluster --config deploy/kind/kind-config.yaml
 kubectl cluster-info --context kind-ai-platform
 kubectl get node
 
-###2. Pod Вручную - и убить
+### 2. Pod Вручную - и убить
 
 kubectl apply -f deploy/ollama/00-pod-manual.yaml
 kubectl get pod ollama-manual         # дождаться статуса Running
 kubectl delete pod ollama-manual
 kubectl get pod ollama-manual         # NotFound - pod не вернулся
 
-###3. Deployment + Service + PVC
+### 3. Deployment + Service + PVC
 
 kubectl create namespace ai-platform
 kubectl apply -f deploy/ollama/10-deployment.yaml
@@ -35,12 +35,14 @@ kubectl -n ai-platform exec deploy/ollama -- ollama pull qwen2.5:0.5b       # З
 kubectl -n ai-platform delete pod -l app=ollama
 kubectl -n ai-platform get pods -w         # После удаления новый pod поднимается сам
 
-###5. Проверка 
+### 5. Проверка 
 
 - Терминал 1:
+
 kubectl -n ai-platform port-forward svc/ollama 11434:11434 &
 
 - Терминал 2:
+
 curl http://localhost:11434/v1/chat/completions \
   -H 'Content-Type: application/json' \
   -d '{
@@ -48,7 +50,7 @@ curl http://localhost:11434/v1/chat/completions \
     "messages": [{"role":"user","content":"Привет! Ответь одним словом."}]
   }'
 
-#Выводы
+# Выводы
 - Pod без контролера убит = не вернулся. Причина: его состояние никто не отслеживал.
 - Pod под Deployment убит = вернулся. Причина: ReplicaSet Controller автоматически получил уведомление от Kubernetes API об удалении Pod.
 
