@@ -13,7 +13,7 @@
 ```bash
 kind create cluster --config deploy/kind/kind-config.yaml
 kubectl cluster-info --context kind-ai-platform
-kubectl get node
+kubectl get nodes
 ```
 
 ### 2. Pod Вручную - и убить
@@ -34,7 +34,7 @@ kubectl -n ai-platform rollout status deploy/ollama
 kubectl -n ai-platform exec deploy/ollama -- ollama pull qwen2.5:0.5b       # Загружается один раз - останется в PVC
 ```
 
-###4. Самовосстановление
+### 4. Самовосстановление
 
 ```bash
 kubectl -n ai-platform delete pod -l app=ollama
@@ -46,7 +46,7 @@ kubectl -n ai-platform get pods -w         # После удаления нов�
 - Терминал 1:
 
 ```bash
-kubectl -n ai-platform port-forward svc/ollama 11434:11434
+kubectl -n ai-platform port-forward svc/ollama 114345:11434
 ```
 
 - Терминал 2:
@@ -62,5 +62,5 @@ curl http://localhost:11434/v1/chat/completions \
 
 # Выводы
 - Pod без контролера убит = не вернулся. Причина: его состояние никто не отслеживал.
-- Pod под Deployment убит = вернулся. Причина: ReplicaSet Controller автоматически получил уведомление от Kubernetes API об удалении Pod.
-
+- Pod под Deployment убит = вернулся. Причина: ReplicaSet Controller сравнил желаемое состояние `replicas: 1` с фактическим (0 Pod'ов) и создал новый Pod. Это reconciliation loop — цикл согласования, условно контроллер постоянно сверяет «что есть» с «что должно быть» и приводит одно к другому.
+- `port-forward` — отладочный туннель, не публикация сервиса. Живёт, пока держишь команду, доступен только локально
