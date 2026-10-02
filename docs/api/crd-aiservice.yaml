@@ -1,0 +1,60 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: aiservices.ai.platform.io
+spec:
+  group: ai.platform.io
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [modelName, engine]
+              properties:
+                modelName:
+                  type: string
+                  description: "Название AI-модели (например, llama3.2:1b, whisper-small)"
+                engine:
+                  type: string
+                  enum: ["ollama", "vllm"]
+                  default: "ollama"
+                replicas:
+                  type: integer
+                  minimum: 1
+                  maximum: 5
+                  default: 1
+                resources:
+                  type: object
+                  properties:
+                    cpu:
+                      type: string
+                      default: "2"
+                    memory:
+                      type: string
+                      default: "4Gi"
+            status:
+              type: object
+              properties:
+                phase:
+                  type: string
+                  enum: ["Pending", "Running", "Failed"]
+                  default: "Pending"
+                endpoint:
+                  type: string
+                  default: ""
+                conditions:
+                  type: array
+                  items:
+                    type: string
+  scope: Namespaced
+  names:
+    plural: aiservices
+    singular: aiservice
+    kind: AIService
+    shortNames:
+      - ais
