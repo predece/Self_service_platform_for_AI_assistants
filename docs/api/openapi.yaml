@@ -1,0 +1,131 @@
+openapi: 3.0.3
+info:
+  title: AI Self-Service Platform Control Plane API
+  description: API для управления жизненным циклом AI-сервисов в K8s
+  version: 1.0.0
+servers:
+  - url: http://localhost:8000/api/v1
+    description: Локальный сервер разработки
+
+paths:
+  /services:
+    get:
+      summary: Получить список всех запущенных AI-сервисов
+      operationId: listServices
+      responses:
+        '200':
+          description: Успешный возврат списка сервисов
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AIServiceResponse'
+
+    post:
+      summary: Создать новый AI-сервис
+      operationId: createService
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAIServiceRequest'
+      responses:
+        '201':
+          description: Сервис успешно зарегистрирован и отправлен на развертывание
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AIServiceResponse'
+        '400':
+          description: Некорректные параметры запроса (Validation Error)
+
+  /services/{serviceName}:
+    get:
+      summary: Получить статус конкретного AI-сервиса
+      operationId: getService
+      parameters:
+        - name: serviceName
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Информация о сервисе
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AIServiceResponse'
+        '404':
+          description: Сервис с таким именем не найден
+
+    delete:
+      summary: Удалить AI-сервис
+      operationId: deleteService
+      parameters:
+        - name: serviceName
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Сервис успешно отправлен на удаление
+        '404':
+          description: Сервис не найден
+
+components:
+  schemas:
+    CreateAIServiceRequest:
+      type: object
+      required:
+        - serviceName
+        - modelName
+      properties:
+        serviceName:
+          type: string
+          example: "my-llama-service"
+        modelName:
+          type: string
+          example: "llama3.2:1b"
+        engine:
+          type: string
+          enum: [ollama, vllm]
+          default: "ollama"
+        replicas:
+          type: integer
+          default: 1
+          example: 1
+        cpu:
+          type: string
+          default: "2"
+          example: "2"
+        memory:
+          type: string
+          default: "4Gi"
+          example: "4Gi"
+
+    AIServiceResponse:
+      type: object
+      properties:
+        serviceName:
+          type: string
+          example: "my-llama-service"
+        modelName:
+          type: string
+          example: "llama3.2:1b"
+        status:
+          type: string
+          enum: [Pending, Running, Failed]
+          example: "Running"
+        endpoint:
+          type: string
+          example: "http://my-llama-service.default.svc.cluster.local:11434"
+        replicas:
+          type: integer
+          example: 1
+        createdAt:
+          type: string
+          format: date-time
