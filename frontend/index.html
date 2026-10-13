@@ -4,10 +4,12 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AI Self-Service Platform</title>
+    <!-- Подключаем Tailwind CSS через CDN для быстрой стилизации без сборщиков -->
     <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="bg-gray-100 min-h-screen text-gray-800">
 
+    <!-- Верхняя панель (Шапка платформы) -->
     <header class="bg-slate-900 text-white shadow-md">
         <div class="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
             <h1 class="text-xl font-bold flex items-center gap-2">
@@ -17,7 +19,10 @@
         </div>
     </header>
 
+    <!-- Основной контейнер страницы -->
     <main class="max-w-7xl mx-auto px-6 py-8">
+        
+        <!-- Заголовок страницы и кнопка вызова модального окна -->
         <div class="flex justify-between items-center mb-6">
             <div>
                 <h2 class="text-2xl font-bold text-gray-900">Запущенные AI-сервисы</h2>
@@ -28,6 +33,33 @@
             </button>
         </div>
 
+        <!-- НОВЫЙ БЛОК: Метрики нагрузки на систему и кластер -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+            <!-- Карточка CPU -->
+            <div class="bg-white p-4 rounded-xl shadow border border-gray-100">
+                <div class="text-xs font-semibold text-gray-400 uppercase">Общая нагрузка CPU</div>
+                <div class="text-2xl font-bold text-gray-800 mt-1" id="cpu-load">2.4 / 8.0 Cores</div>
+                <div class="w-full bg-gray-200 rounded-full h-2 mt-2">
+                    <div class="bg-blue-600 h-2 rounded-full" style="width: 30%"></div>
+                </div>
+            </div>
+            <!-- Карточка RAM / VRAM -->
+            <div class="bg-white p-4 rounded-xl shadow border border-gray-100">
+                <div class="text-xs font-semibold text-gray-400 uppercase">Использование RAM / VRAM</div>
+                <div class="text-2xl font-bold text-gray-800 mt-1" id="ram-load">12.5 / 32 GB</div>
+                <div class="w-full bg-gray-200 rounded-full h-2 mt-2">
+                    <div class="bg-purple-600 h-2 rounded-full" style="width: 40%"></div>
+                </div>
+            </div>
+            <!-- Карточка статуса подов в кластере -->
+            <div class="bg-white p-4 rounded-xl shadow border border-gray-100">
+                <div class="text-xs font-semibold text-gray-400 uppercase">Активных подов (Pods)</div>
+                <div class="text-2xl font-bold text-green-600 mt-1" id="pods-count">1 / 1</div>
+                <div class="text-xs text-gray-500 mt-2">Кластер Kubernetes: <span class="text-green-600 font-medium">● Online</span></div>
+            </div>
+        </div>
+
+        <!-- Таблица активных AI-сервисов -->
         <div class="bg-white rounded-xl shadow overflow-hidden">
             <table class="w-full text-left border-collapse">
                 <thead class="bg-slate-50 border-b border-gray-200 text-xs font-semibold uppercase text-gray-500">
@@ -42,19 +74,22 @@
                     </tr>
                 </thead>
                 <tbody id="services-list" class="divide-y divide-gray-100 text-sm">
-                    <!-- Загружается динамически -->
+                    <!-- Данные сюда подставляются динамически из app.js -->
                 </tbody>
             </table>
         </div>
     </main>
 
+    <!-- Модальное окно для создания/развертывания новой модели -->
     <div id="modal" class="fixed inset-0 bg-black/50 hidden backdrop-blur-sm flex justify-center items-center p-4">
         <div class="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
+            <!-- Шапка модального окна -->
             <div class="px-6 py-4 bg-slate-50 border-b border-gray-200 flex justify-between items-center">
                 <h3 class="font-bold text-gray-800">Развернуть новый AI-сервис</h3>
                 <button onclick="closeModal()" class="text-gray-400 hover:text-gray-600 font-bold">&times;</button>
             </div>
             
+            <!-- Форма параметров развертывания -->
             <form id="create-service-form" onsubmit="handleCreateService(event)" class="p-6 space-y-4">
                 <div>
                     <label class="block text-xs font-semibold text-gray-700 uppercase mb-1">Имя сервиса *</label>
@@ -96,6 +131,7 @@
                     </div>
                 </div>
 
+                <!-- Кнопки управления модальным окном -->
                 <div class="flex justify-end gap-2 pt-4 border-t border-gray-100">
                     <button type="button" onclick="closeModal()" class="px-4 py-2 text-sm text-gray-600 hover:bg-gray-100 rounded-lg">Отмена</button>
                     <button type="submit" class="px-4 py-2 text-sm bg-blue-600 hover:bg-blue-700 text-white rounded-lg shadow">Запустить</button>
@@ -104,6 +140,7 @@
         </div>
     </div>
 
+    <!-- Подключаем логику интерфейса -->
     <script src="app.js"></script>
 </body>
 </html>
