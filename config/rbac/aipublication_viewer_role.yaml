@@ -1,0 +1,29 @@
+# This rule is not used by the project ai-self-service itself.
+# It is provided to allow the cluster admin to help manage permissions for users.
+#
+# Grants read-only access to ai.platform.io resources.
+# This role is intended for users who need visibility into these resources
+# without permissions to modify them. It is ideal for monitoring purposes and limited-access viewing.
+
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/name: ai-self-service
+    app.kubernetes.io/managed-by: kustomize
+  name: aipublication-viewer-role
+rules:
+- apiGroups:
+  - ai.platform.io
+  resources:
+  - aipublications
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ai.platform.io
+  resources:
+  - aipublications/status
+  verbs:
+  - get
