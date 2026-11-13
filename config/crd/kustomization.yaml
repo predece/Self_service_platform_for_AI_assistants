@@ -3,6 +3,7 @@
 # It should be run by config/default
 resources:
 - bases/ai.platform.io_aipublications.yaml
+- bases/ai.platform.io_aiworkloads.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:

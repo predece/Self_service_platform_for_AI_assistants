@@ -8,6 +8,7 @@ rules:
   - ai.platform.io
   resources:
   - aipublications
+  - aiworkloads
   verbs:
   - create
   - delete
@@ -20,12 +21,14 @@ rules:
   - ai.platform.io
   resources:
   - aipublications/finalizers
+  - aiworkloads/finalizers
   verbs:
   - update
 - apiGroups:
   - ai.platform.io
   resources:
   - aipublications/status
+  - aiworkloads/status
   verbs:
   - get
   - patch
