@@ -1,123 +1,251 @@
-import React, { useState, useEffect } from 'react';
-import { Cpu, Globe, MessageSquare, Plus, RefreshCw, Send, Trash2, Server } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  Cpu,
+  Globe,
+  MessageSquare,
+  Plus,
+  RefreshCw,
+  Send,
+  Trash2,
+  Server,
+  Copy,
+  Check,
+  Eraser,
+} from 'lucide-react';
 
 const API_GROUP = 'ai.platform.io';
 const API_VERSION = 'v1alpha1';
 const NAMESPACE = 'default';
+const GATEWAY_BASE_URL = 'http://localhost:8080';
+
+const workloadsUrl = () =>
+  `/apis/${API_GROUP}/${API_VERSION}/namespaces/${NAMESPACE}/aiworkloads`;
+const publicationsUrl = () =>
+  `/apis/${API_GROUP}/${API_VERSION}/namespaces/${NAMESPACE}/aipublications`;
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('workloads');
   const [demoMode, setDemoMode] = useState(true);
+  const [autoRefresh, setAutoRefresh] = useState(true);
   const [loading, setLoading] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
+  const [copiedPath, setCopiedPath] = useState('');
 
   const [workloads, setWorkloads] = useState([
-    { metadata: { name: 'gemma-assistant' }, spec: { model: 'gemma:2b', replicas: 1 }, status: { phase: 'Running' } }
+    {
+      metadata: { name: 'gemma-assistant' },
+      spec: { model: 'gemma:2b', replicas: 1 },
+      status: { phase: 'Running' },
+    },
   ]);
   const [publications, setPublications] = useState([
-    { metadata: { name: 'my-gemma' }, spec: { workloadRef: 'gemma-assistant', path: '/my-gemma' }, status: { ready: true } }
+    {
+      metadata: { name: 'my-gemma' },
+      spec: { workloadRef: 'gemma-assistant', path: '/my-gemma' },
+      status: { ready: true },
+    },
   ]);
 
   const [newName, setNewName] = useState('');
   const [newModel, setNewModel] = useState('gemma:2b');
+  const [newReplicas, setNewReplicas] = useState(1);
 
   const [selectedEndpoint, setSelectedEndpoint] = useState('/my-gemma');
   const [prompt, setPrompt] = useState('Как приготовить пельмени?');
   const [chatHistory, setChatHistory] = useState([]);
   const [sending, setSending] = useState(false);
 
-  const fetchResources = async () => {
+  const fetchResources = useCallback(async (silent = false) => {
     if (demoMode) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const [wRes, pRes] = await Promise.all([
-        fetch(`/apis/${API_GROUP}/${API_VERSION}/namespaces/${NAMESPACE}/aiworkloads`),
-        fetch(`/apis/${API_GROUP}/${API_VERSION}/namespaces/${NAMESPACE}/aipublications`)
+        fetch(workloadsUrl()),
+        fetch(publicationsUrl()),
       ]);
-      if (wRes.ok) {
-        const wData = await wRes.json();
-        setWorkloads(wData.items || []);
+
+      if (!wRes.ok || !pRes.ok) {
+        throw new Error(`HTTP ${!wRes.ok ? wRes.status : pRes.status}`);
       }
-      if (pRes.ok) {
-        const pData = await pRes.json();
-        setPublications(pData.items || []);
+
+      const [wData, pData] = await Promise.all([wRes.json(), pRes.json()]);
+      const nextWorkloads = wData.items || [];
+      const nextPublications = pData.items || [];
+
+      setWorkloads(nextWorkloads);
+      setPublications(nextPublications);
+
+      if (nextPublications.length > 0) {
+        setSelectedEndpoint((prev) => {
+          const exists = nextPublications.some((p) => p.spec?.path === prev);
+          return exists ? prev : nextPublications[0].spec?.path || '';
+        });
+      } else {
+        setSelectedEndpoint('');
       }
-      setStatusMsg('Синхронизировано с Kube API');
+
+      if (!silent) {
+        setStatusMsg('Синхронизировано с Kube API');
+      }
     } catch (err) {
-      setStatusMsg('Ошибка связи с Kube Proxy (проверьте kubectl proxy --port=8001)');
+      setStatusMsg(
+        `Ошибка связи с Kube Proxy (${err.message}). Проверьте kubectl proxy --port=8001`
+      );
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
-  };
+  }, [demoMode]);
 
   useEffect(() => {
-    fetchResources();
-  }, [demoMode]);
+    if (demoMode) return;
+    fetchResources(false);
+    if (!autoRefresh) return;
+
+    const timer = setInterval(() => {
+      fetchResources(true);
+    }, 5000);
+
+    return () => clearInterval(timer);
+  }, [demoMode, autoRefresh, fetchResources]);
+
+  useEffect(() => {
+    if (!demoMode) return;
+    if (publications.length > 0) {
+      const exists = publications.some((p) => p.spec?.path === selectedEndpoint);
+      if (!exists) {
+        setSelectedEndpoint(publications[0].spec?.path || '');
+      }
+    } else {
+      setSelectedEndpoint('');
+    }
+  }, [demoMode, publications, selectedEndpoint]);
 
   const handleCreateAssistant = async (e) => {
     e.preventDefault();
-    if (!newName.trim()) return;
+    const cleanName = newName
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9-]/g, '-')
+      .replace(/^-+|-+$/g, '');
 
-    const cleanName = newName.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+    if (!cleanName) {
+      setStatusMsg('Введите корректное имя инстанса (латиница, цифры, дефис)');
+      return;
+    }
+
+    const replicasCount = Math.max(1, Number(newReplicas) || 1);
+    const routePath = `/${cleanName}`;
+
     const workloadPayload = {
       apiVersion: `${API_GROUP}/${API_VERSION}`,
       kind: 'AIWorkload',
       metadata: { name: cleanName, namespace: NAMESPACE },
-      spec: { model: newModel, replicas: 1 }
+      spec: { model: newModel, replicas: replicasCount },
     };
 
     const publicationPayload = {
       apiVersion: `${API_GROUP}/${API_VERSION}`,
       kind: 'AIPublication',
       metadata: { name: cleanName, namespace: NAMESPACE },
-      spec: { workloadRef: cleanName, path: `/${cleanName}` }
+      spec: { workloadRef: cleanName, path: routePath },
     };
 
     if (demoMode) {
-      setWorkloads([...workloads, { ...workloadPayload, status: { phase: 'Running' } }]);
-      setPublications([...publications, { ...publicationPayload, status: { ready: true } }]);
-      setSelectedEndpoint(`/${cleanName}`);
+      setWorkloads((prev) => [
+        ...prev,
+        { ...workloadPayload, status: { phase: 'Running' } },
+      ]);
+      setPublications((prev) => [
+        ...prev,
+        { ...publicationPayload, status: { ready: true } },
+      ]);
+      setSelectedEndpoint(routePath);
       setNewName('');
+      setNewReplicas(1);
       setStatusMsg(`[Demo] Созданы AIWorkload и AIPublication для "${cleanName}"`);
       return;
     }
 
+    setSubmitting(true);
     try {
-      await fetch(`/apis/${API_GROUP}/${API_VERSION}/namespaces/${NAMESPACE}/aiworkloads`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(workloadPayload)
-      });
-      await fetch(`/apis/${API_GROUP}/${API_VERSION}/namespaces/${NAMESPACE}/aipublications`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(publicationPayload)
-      });
+      const [wRes, pRes] = await Promise.all([
+        fetch(workloadsUrl(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(workloadPayload),
+        }),
+        fetch(publicationsUrl(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(publicationPayload),
+        }),
+      ]);
+
+      if (!wRes.ok || !pRes.ok) {
+        const errText = await (!wRes.ok ? wRes.text() : pRes.text());
+        throw new Error(errText || `HTTP ${!wRes.ok ? wRes.status : pRes.status}`);
+      }
+
+      setSelectedEndpoint(routePath);
       setNewName('');
-      setStatusMsg(`Ресурсы для ${cleanName} отправлены в Kube API`);
-      fetchResources();
+      setNewReplicas(1);
+      setStatusMsg(`Ресурсы для "${cleanName}" отправлены в Kube API`);
+      await fetchResources(true);
     } catch (err) {
-      setStatusMsg('Ошибка создания CRD: ' + err.message);
+      setStatusMsg(`Ошибка создания CRD: ${err.message}`);
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleDelete = async (name) => {
     if (demoMode) {
-      setWorkloads(workloads.filter((w) => w.metadata.name !== name));
-      setPublications(publications.filter((p) => p.metadata.name !== name));
+      setWorkloads((prev) => prev.filter((w) => w.metadata.name !== name));
+      setPublications((prev) => prev.filter((p) => p.metadata.name !== name));
+      setStatusMsg(`[Demo] Удалены ресурсы "${name}"`);
       return;
     }
-    await fetch(`/apis/${API_GROUP}/${API_VERSION}/namespaces/${NAMESPACE}/aiworkloads/${name}`, { method: 'DELETE' });
-    await fetch(`/apis/${API_GROUP}/${API_VERSION}/namespaces/${NAMESPACE}/aipublications/${name}`, { method: 'DELETE' });
-    fetchResources();
+
+    try {
+      const results = await Promise.all([
+        fetch(`${workloadsUrl()}/${name}`, { method: 'DELETE' }),
+        fetch(`${publicationsUrl()}/${name}`, { method: 'DELETE' }),
+      ]);
+
+      const failed = results.find((r) => !r.ok && r.status !== 404);
+      if (failed) {
+        throw new Error(`HTTP ${failed.status}`);
+      }
+
+      setStatusMsg(`Ресурсы "${name}" удалены`);
+      await fetchResources(true);
+    } catch (err) {
+      setStatusMsg(`Ошибка удаления "${name}": ${err.message}`);
+    }
+  };
+
+  const handleCopyUrl = async (path) => {
+    const fullUrl = `${GATEWAY_BASE_URL}${path}`;
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      setCopiedPath(path);
+      setTimeout(() => setCopiedPath(''), 1800);
+    } catch {
+      setStatusMsg(`Скопируйте вручную: ${fullUrl}`);
+    }
   };
 
   const handleSendPrompt = async (e) => {
     e.preventDefault();
-    if (!prompt.trim()) return;
+    if (!prompt.trim() || sending) return;
+    if (!selectedEndpoint) {
+      setStatusMsg('Выберите или создайте публикацию для отправки запроса в Gateway');
+      return;
+    }
 
-    const userMessage = { role: 'user', text: prompt };
-    setChatHistory((prev) => [...prev, userMessage]);
+    const userText = prompt.trim();
+    setChatHistory((prev) => [...prev, { role: 'user', text: userText }]);
     setPrompt('');
     setSending(true);
 
@@ -127,11 +255,11 @@ export default function App() {
           ...prev,
           {
             role: 'assistant',
-            text: `[Ответ от ${selectedEndpoint} via Ollama]: Вскипятите воду, добавьте соль, закиньте пельмени и варите 5–7 минут после всплытия.`
-          }
+            text: `[Ответ от ${selectedEndpoint} via Ollama]: Вскипятите воду, добавьте соль, закиньте пельмени и варите 5–7 минут после всплытия.`,
+          },
         ]);
         setSending(false);
-      }, 600);
+      }, 500);
       return;
     }
 
@@ -139,17 +267,28 @@ export default function App() {
       const res = await fetch(`/gateway${selectedEndpoint}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: userMessage.text })
+        body: JSON.stringify({ prompt: userText }),
       });
-      const data = await res.json();
-      setChatHistory((prev) => [
-        ...prev,
-        { role: 'assistant', text: data.response || data.reply || JSON.stringify(data) }
-      ]);
+
+      if (!res.ok) {
+        const errBody = await res.text();
+        throw new Error(errBody || `HTTP ${res.status}`);
+      }
+
+      const contentType = res.headers.get('content-type') || '';
+      let replyText = '';
+      if (contentType.includes('application/json')) {
+        const data = await res.json();
+        replyText = data.response || data.reply || data.message || JSON.stringify(data);
+      } else {
+        replyText = await res.text();
+      }
+
+      setChatHistory((prev) => [...prev, { role: 'assistant', text: replyText }]);
     } catch (err) {
       setChatHistory((prev) => [
         ...prev,
-        { role: 'assistant', text: `Ошибка Gateway (${selectedEndpoint}): ${err.message}` }
+        { role: 'assistant', text: `Ошибка Gateway (${selectedEndpoint}): ${err.message}` },
       ]);
     } finally {
       setSending(false);
@@ -176,10 +315,26 @@ export default function App() {
             />
             <span>{demoMode ? 'Режим: Демо-стенд (Mock)' : 'Режим: Живой Kube Proxy'}</span>
           </label>
+
           {!demoMode && (
-            <button className="btn-icon" onClick={fetchResources} title="Обновить из K8s">
-              <RefreshCw size={16} className={loading ? 'spin' : ''} />
-            </button>
+            <>
+              <label className="mode-toggle" title="Автообновление каждые 5 сек">
+                <input
+                  type="checkbox"
+                  checked={autoRefresh}
+                  onChange={(e) => setAutoRefresh(e.target.checked)}
+                />
+                <span>Авто-синхронизация</span>
+              </label>
+              <button
+                type="button"
+                className="btn-icon"
+                onClick={() => fetchResources(false)}
+                title="Обновить из K8s"
+              >
+                <RefreshCw size={16} className={loading ? 'spin' : ''} />
+              </button>
+            </>
           )}
         </div>
       </header>
@@ -187,13 +342,25 @@ export default function App() {
       {statusMsg && <div className="status-banner">{statusMsg}</div>}
 
       <nav className="tabs">
-        <button className={activeTab === 'workloads' ? 'active' : ''} onClick={() => setActiveTab('workloads')}>
+        <button
+          type="button"
+          className={activeTab === 'workloads' ? 'active' : ''}
+          onClick={() => setActiveTab('workloads')}
+        >
           <Cpu size={16} /> AI Workloads ({workloads.length})
         </button>
-        <button className={activeTab === 'publications' ? 'active' : ''} onClick={() => setActiveTab('publications')}>
+        <button
+          type="button"
+          className={activeTab === 'publications' ? 'active' : ''}
+          onClick={() => setActiveTab('publications')}
+        >
           <Globe size={16} /> Gateway Publications ({publications.length})
         </button>
-        <button className={activeTab === 'playground' ? 'active' : ''} onClick={() => setActiveTab('playground')}>
+        <button
+          type="button"
+          className={activeTab === 'playground' ? 'active' : ''}
+          onClick={() => setActiveTab('playground')}
+        >
           <MessageSquare size={16} /> Gateway Playground
         </button>
       </nav>
@@ -203,7 +370,9 @@ export default function App() {
           <div className="grid">
             <div className="card">
               <h2>Развернуть нового ассистента</h2>
-              <p className="hint">Создаёт CRD <code>AIWorkload</code> и <code>AIPublication</code>.</p>
+              <p className="hint">
+                Создаёт CRD <code>AIWorkload</code> и <code>AIPublication</code>.
+              </p>
               <form onSubmit={handleCreateAssistant} className="form">
                 <label>
                   Имя инстанса
@@ -223,8 +392,18 @@ export default function App() {
                     <option value="llama3:8b">llama3:8b</option>
                   </select>
                 </label>
-                <button type="submit" className="btn-primary">
-                  <Plus size={16} /> Задеплоить в кластер
+                <label>
+                  Реплики
+                  <input
+                    type="number"
+                    min={1}
+                    max={10}
+                    value={newReplicas}
+                    onChange={(e) => setNewReplicas(e.target.value)}
+                  />
+                </label>
+                <button type="submit" className="btn-primary" disabled={submitting}>
+                  <Plus size={16} /> {submitting ? 'Деплой...' : 'Задеплоить в кластер'}
                 </button>
               </form>
             </div>
@@ -239,6 +418,7 @@ export default function App() {
                     <tr>
                       <th>Имя CRD</th>
                       <th>Модель</th>
+                      <th>Реплики</th>
                       <th>Статус</th>
                       <th></th>
                     </tr>
@@ -246,11 +426,25 @@ export default function App() {
                   <tbody>
                     {workloads.map((w) => (
                       <tr key={w.metadata.name}>
-                        <td><strong>{w.metadata.name}</strong></td>
-                        <td><code>{w.spec?.model}</code></td>
-                        <td><span className="badge success">{w.status?.phase || 'Pending'}</span></td>
                         <td>
-                          <button className="btn-danger" onClick={() => handleDelete(w.metadata.name)}>
+                          <strong>{w.metadata.name}</strong>
+                        </td>
+                        <td>
+                          <code>{w.spec?.model}</code>
+                        </td>
+                        <td>{w.spec?.replicas ?? 1}</td>
+                        <td>
+                          <span className="badge success">
+                            {w.status?.phase || 'Pending'}
+                          </span>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn-danger"
+                            onClick={() => handleDelete(w.metadata.name)}
+                            title="Удалить ворклоад и публикацию"
+                          >
                             <Trash2 size={14} />
                           </button>
                         </td>
@@ -266,26 +460,56 @@ export default function App() {
         {activeTab === 'publications' && (
           <div className="card">
             <h2>Маршруты Gateway (AIPublications)</h2>
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>Имя публикации</th>
-                  <th>Целевой Workload</th>
-                  <th>URL эндпоинта</th>
-                  <th>Статус</th>
-                </tr>
-              </thead>
-              <tbody>
-                {publications.map((p) => (
-                  <tr key={p.metadata.name}>
-                    <td><strong>{p.metadata.name}</strong></td>
-                    <td>{p.spec?.workloadRef}</td>
-                    <td><code>http://localhost:8080{p.spec?.path}</code></td>
-                    <td><span className="badge success">Active</span></td>
+            {publications.length === 0 ? (
+              <p className="empty">Нет активных публикаций.</p>
+            ) : (
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Имя публикации</th>
+                    <th>Целевой Workload</th>
+                    <th>URL эндпоинта</th>
+                    <th>Статус</th>
+                    <th></th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {publications.map((p) => {
+                    const path = p.spec?.path || '';
+                    const isCopied = copiedPath === path;
+                    return (
+                      <tr key={p.metadata.name}>
+                        <td>
+                          <strong>{p.metadata.name}</strong>
+                        </td>
+                        <td>{p.spec?.workloadRef}</td>
+                        <td>
+                          <code>
+                            {GATEWAY_BASE_URL}
+                            {path}
+                          </code>
+                        </td>
+                        <td>
+                          <span className="badge success">
+                            {p.status?.ready === false ? 'Pending' : 'Active'}
+                          </span>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn-icon"
+                            onClick={() => handleCopyUrl(path)}
+                            title="Скопировать URL"
+                          >
+                            {isCopied ? <Check size={14} /> : <Copy size={14} />}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
           </div>
         )}
 
@@ -293,13 +517,34 @@ export default function App() {
           <div className="card chat-card">
             <div className="chat-header">
               <h2>Тестирование через Gateway</h2>
-              <select value={selectedEndpoint} onChange={(e) => setSelectedEndpoint(e.target.value)}>
-                {publications.map((p) => (
-                  <option key={p.metadata.name} value={p.spec?.path}>
-                    POST http://localhost:8080{p.spec?.path}
-                  </option>
-                ))}
-              </select>
+              <div className="controls">
+                <select
+                  value={selectedEndpoint}
+                  onChange={(e) => setSelectedEndpoint(e.target.value)}
+                  disabled={publications.length === 0}
+                >
+                  {publications.length === 0 ? (
+                    <option value="">Нет доступных эндпоинтов</option>
+                  ) : (
+                    publications.map((p) => (
+                      <option key={p.metadata.name} value={p.spec?.path}>
+                        POST {GATEWAY_BASE_URL}
+                        {p.spec?.path}
+                      </option>
+                    ))
+                  )}
+                </select>
+                {chatHistory.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-icon"
+                    onClick={() => setChatHistory([])}
+                    title="Очистить историю чата"
+                  >
+                    <Eraser size={16} />
+                  </button>
+                )}
+              </div>
             </div>
 
             <div className="chat-window">
@@ -321,7 +566,11 @@ export default function App() {
                 onChange={(e) => setPrompt(e.target.value)}
                 placeholder="Введите промпт..."
               />
-              <button type="submit" className="btn-primary" disabled={sending}>
+              <button
+                type="submit"
+                className="btn-primary"
+                disabled={sending || !selectedEndpoint}
+              >
                 <Send size={16} /> {sending ? 'Отправка...' : 'Отправить'}
               </button>
             </form>
