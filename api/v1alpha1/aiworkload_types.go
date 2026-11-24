@@ -1,58 +1,29 @@
-/*
-Copyright 2026.
-
-Licensed under the Apache License, Version 2.0 (the "License");
-you may not use this file except in compliance with the License.
-You may obtain a copy of the License at
-
-    http://www.apache.org/licenses/LICENSE-2.0
-
-Unless required by applicable law or agreed to in writing, software
-distributed under the License is distributed on an "AS IS" BASIS,
-WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-See the License for the specific language governing permissions and
-limitations under the License.
-*/
-
 package v1alpha1
 
 import (
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 )
 
-// EDIT THIS FILE!  THIS IS SCAFFOLDING FOR YOU TO OWN!
-// NOTE: json tags are required.  Any new fields you add must have json tags for the fields to be serialized.
-
-// AIWorkloadSpec defines the desired state of AIWorkload
+// AIWorkloadSpec defines the desired local model workload.
 type AIWorkloadSpec struct {
-	// INSERT ADDITIONAL SPEC FIELDS - desired state of cluster
-	// Important: Run "make" to regenerate code after modifying this file
-	// The following markers will use OpenAPI v3 schema to validate the value
-	// More info: https://book.kubebuilder.io/reference/markers/crd-validation.html
-
-	// foo is an example field of AIWorkload. Edit aiworkload_types.go to remove/update
-	// +optional
-	Foo *string `json:"foo,omitempty"`
+	// +kubebuilder:validation:Enum=qwen2.5:0.5b;smollm2:360m-instruct-q4_0;smollm2:135m-instruct-q4_0
+	ModelName string `json:"modelName"`
+	// +kubebuilder:validation:Minimum=0
+	Replicas int32 `json:"replicas"`
+	// Resources supports CPU and memory, with explicit requests and limits.
+	// +kubebuilder:validation:XValidation:rule="has(self.requests) && has(self.limits) && size(self.requests) == 2 && size(self.limits) == 2 && 'cpu' in self.requests && 'memory' in self.requests && 'cpu' in self.limits && 'memory' in self.limits",message="requests and limits must contain exactly cpu and memory"
+	// +kubebuilder:validation:XValidation:rule="!has(self.claims) || size(self.claims) == 0",message="resource claims are not supported"
+	// +kubebuilder:validation:XValidation:rule="['cpu', 'memory'].all(k, k in self.requests && k in self.limits && isQuantity(string(self.requests[k])) && isQuantity(string(self.limits[k])) && quantity(string(self.requests[k])).compareTo(quantity('0')) > 0 && quantity(string(self.limits[k])).compareTo(quantity('0')) > 0 && quantity(string(self.requests[k])).compareTo(quantity(string(self.limits[k]))) <= 0)",message="resources must be positive Kubernetes quantities and requests must not exceed limits"
+	// +kubebuilder:validation:XValidation:rule="string(self.requests['cpu']).matches('^([0-9]+m|[0-9]+([.][0-9]{1,3})?)$') && string(self.limits['cpu']).matches('^([0-9]+m|[0-9]+([.][0-9]{1,3})?)$')",message="CPU must use whole millicores or decimal cores with at most three decimal places"
+	// Bound the approximate conversion, then compare the candidate exactly as a Quantity.
+	// +kubebuilder:validation:XValidation:rule="[self.requests['memory'], self.limits['memory']].all(v, isQuantity(string(v)) && [quantity(string(v))].all(q, q.compareTo(quantity('0')) > 0 && q.compareTo(quantity('1Ti')) <= 0 && q.compareTo(quantity('0').add(int(q.asApproximateFloat() + 0.5))) == 0))",message="memory must represent a whole number of bytes between 1 and 1Ti"
+	Resources corev1.ResourceRequirements `json:"resources"`
 }
 
-// AIWorkloadStatus defines the observed state of AIWorkload.
+// AIWorkloadStatus reports readiness for a particular generation.
 type AIWorkloadStatus struct {
-	// INSERT ADDITIONAL STATUS FIELD - define observed state of cluster
-	// Important: Run "make" to regenerate code after modifying this file
-
-	// For Kubernetes API conventions, see:
-	// https://github.com/kubernetes/community/blob/master/contributors/devel/sig-architecture/api-conventions.md#typical-status-properties
-
-	// conditions represent the current state of the AIWorkload resource.
-	// Each condition has a unique type and reflects the status of a specific aspect of the resource.
-	//
-	// Standard condition types include:
-	// - "Available": the resource is fully functional
-	// - "Progressing": the resource is being created or updated
-	// - "Degraded": the resource failed to reach or maintain its desired state
-	//
-	// The status of each condition is one of True, False, or Unknown.
 	// +listType=map
 	// +listMapKey=type
 	// +optional
@@ -61,30 +32,23 @@ type AIWorkloadStatus struct {
 
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
-
-// AIWorkload is the Schema for the aiworkloads API
+// +kubebuilder:resource:scope=Namespaced,shortName=aiw
+// +kubebuilder:printcolumn:name="Ready",type=string,JSONPath=".status.conditions[?(@.type=='Ready')].status"
+// +kubebuilder:validation:XValidation:rule="size(self.metadata.name) <= 63 && self.metadata.name.matches('^[a-z]([a-z0-9-]*[a-z0-9])?$')",message="name must be at most 63 characters and use lowercase letters digits and hyphens with a leading letter and an alphanumeric ending"
+// AIWorkload is the Schema for the aiworkloads API.
 type AIWorkload struct {
-	metav1.TypeMeta `json:",inline"`
-
-	// metadata is a standard object metadata
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+	Spec              AIWorkloadSpec `json:"spec"`
 	// +optional
-	metav1.ObjectMeta `json:"metadata,omitzero"`
-
-	// spec defines the desired state of AIWorkload
-	// +required
-	Spec AIWorkloadSpec `json:"spec"`
-
-	// status defines the observed state of AIWorkload
-	// +optional
-	Status AIWorkloadStatus `json:"status,omitzero"`
+	Status AIWorkloadStatus `json:"status,omitempty"`
 }
 
 // +kubebuilder:object:root=true
-
-// AIWorkloadList contains a list of AIWorkload
+// AIWorkloadList contains a list of AIWorkload.
 type AIWorkloadList struct {
 	metav1.TypeMeta `json:",inline"`
-	metav1.ListMeta `json:"metadata,omitzero"`
+	metav1.ListMeta `json:"metadata,omitempty"`
 	Items           []AIWorkload `json:"items"`
 }
 

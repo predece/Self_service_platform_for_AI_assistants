@@ -56,7 +56,7 @@ func TestControllers(t *testing.T) {
 var _ = BeforeSuite(func() {
 	logf.SetLogger(zap.New(zap.WriteTo(GinkgoWriter), zap.UseDevMode(true)))
 
-	ctx, cancel = context.WithCancel(context.TODO())
+	ctx, cancel = context.WithCancel(context.Background())
 
 	var err error
 	err = aiv1alpha1.AddToScheme(scheme.Scheme)
@@ -71,9 +71,14 @@ var _ = BeforeSuite(func() {
 	}
 
 	// Retrieve the first found binary directory to allow running tests from IDEs
-	if getFirstFoundEnvTestBinaryDir() != "" {
-		testEnv.BinaryAssetsDirectory = getFirstFoundEnvTestBinaryDir()
+	if assets := os.Getenv("KUBEBUILDER_ASSETS"); assets != "" {
+		testEnv.BinaryAssetsDirectory = assets
+	} else if assets := getFirstFoundEnvTestBinaryDir(); assets != "" {
+		testEnv.BinaryAssetsDirectory = assets
 	}
+
+	// envtest is local; do not depend on a default network route.
+	testEnv.ControlPlane.GetAPIServer().Configure().Set("advertise-address", "127.0.0.1")
 
 	// cfg is defined in this file globally.
 	cfg, err = testEnv.Start()
