@@ -35,3 +35,10 @@ go.work
 
 # Kubeconfig might contain secrets
 *.kubeconfig
+
+# Windows metadata
+*:Zone.Identifier
+
+# Frontend
+node_modules/
+ui/dist/

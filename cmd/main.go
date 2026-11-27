@@ -40,6 +40,12 @@ import (
 	// +kubebuilder:scaffold:imports
 )
 
+const (
+	modeAll         = "all"
+	modeWorkload    = "workload"
+	modePublication = "publication"
+)
+
 var (
 	scheme   = runtime.NewScheme()
 	setupLog = ctrl.Log.WithName("setup")
@@ -54,6 +60,9 @@ func init() {
 
 // nolint:gocyclo
 func main() {
+	var controllerMode, modelImage string
+	flag.StringVar(&controllerMode, "controller", modeAll, "Controllers to run: all, workload, publication")
+	flag.StringVar(&modelImage, "model-image", "ollama-classroom:dev", "Ollama image including model files")
 	var metricsAddr string
 	var metricsCertPath, metricsCertName, metricsCertKey string
 	var webhookCertPath, webhookCertName, webhookCertKey string
@@ -89,6 +98,14 @@ func main() {
 	flag.Parse()
 
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
+	if controllerMode != modeAll && controllerMode != modeWorkload && controllerMode != modePublication {
+		setupLog.Error(nil, "Invalid controller mode", "mode", controllerMode)
+		os.Exit(2)
+	}
+	if modelImage == "" {
+		setupLog.Error(nil, "Model image must not be empty")
+		os.Exit(2)
+	}
 
 	// if the enable-http2 flag is false (the default), http/2 should be disabled
 	// due to its vulnerabilities. More specifically, disabling http/2 will
@@ -145,7 +162,7 @@ func main() {
 	// generate self-signed certificates for the metrics server. While convenient for development and testing,
 	// this setup is not recommended for production.
 	//
-	// TODO(user): If you enable certManager, uncomment the following lines:
+	// To enable certManager in a future integration, uncomment the following lines:
 	// - [METRICS-WITH-CERTS] at config/default/kustomization.yaml to generate and use certificates
 	// managed by cert-manager for the metrics server.
 	// - [PROMETHEUS-WITH-CERTS] at config/prometheus/kustomization.yaml for TLS certification.
@@ -164,7 +181,7 @@ func main() {
 		WebhookServer:          webhookServer,
 		HealthProbeBindAddress: probeAddr,
 		LeaderElection:         enableLeaderElection,
-		LeaderElectionID:       "3eb65550.platform.io",
+		LeaderElectionID:       "ai-self-service-" + controllerMode + ".platform.io",
 		// LeaderElectionReleaseOnCancel defines if the leader should step down voluntarily
 		// when the Manager ends. This requires the binary to immediately end when the
 		// Manager is stopped, otherwise, this setting is unsafe. Setting this significantly
@@ -182,19 +199,25 @@ func main() {
 		os.Exit(1)
 	}
 
-	if err := (&controller.AIPublicationReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "aipublication")
-		os.Exit(1)
+	if controllerMode == modeAll || controllerMode == modePublication {
+		if err := (&controller.AIPublicationReconciler{
+			Client: mgr.GetClient(),
+			Scheme: mgr.GetScheme(),
+		}).SetupWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create controller", "controller", "aipublication")
+			os.Exit(1)
+		}
 	}
-	if err := (&controller.AIWorkloadReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-	}).SetupWithManager(mgr); err != nil {
-		setupLog.Error(err, "Failed to create controller", "controller", "aiworkload")
-		os.Exit(1)
+	if controllerMode == modeAll || controllerMode == modeWorkload {
+		if err := (&controller.AIWorkloadReconciler{
+			Client:     mgr.GetClient(),
+			APIReader:  mgr.GetAPIReader(),
+			Scheme:     mgr.GetScheme(),
+			ModelImage: modelImage,
+		}).SetupWithManager(mgr); err != nil {
+			setupLog.Error(err, "Failed to create controller", "controller", "aiworkload")
+			os.Exit(1)
+		}
 	}
 	// +kubebuilder:scaffold:builder
 

@@ -5,16 +5,23 @@ metadata:
   name: manager-role
 rules:
 - apiGroups:
-  - ai.platform.io
+  - ""
   resources:
-  - aiworkloads
+  - services
   verbs:
   - create
-  - delete
   - get
   - list
   - patch
   - update
+  - watch
+- apiGroups:
+  - ai.platform.io
+  resources:
+  - aiworkloads
+  verbs:
+  - get
+  - list
   - watch
 - apiGroups:
   - ai.platform.io
@@ -30,3 +37,14 @@ rules:
   - get
   - patch
   - update
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  verbs:
+  - create
+  - get
+  - list
+  - patch
+  - update
+  - watch
