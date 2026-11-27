@@ -18,7 +18,7 @@ import {
 const API_GROUP = 'ai.platform.io';
 const API_VERSION = 'v1alpha1';
 const NAMESPACE = 'team-a';
-const GATEWAY_BASE_URL = 'http://localhost:8080';
+const GATEWAY_BASE_URL = '/gateway';
 
 const collectionUrl = (resource) =>
   `/apis/${API_GROUP}/${API_VERSION}/namespaces/${NAMESPACE}/${resource}`;
@@ -49,6 +49,14 @@ function renderStatusView(resource, type, trueLabel) {
   if (cond.status === 'True') {
     return { text: trueLabel, variant: 'success' };
   }
+  if (type === 'Ready' && cond.reason === 'ScaledDown') {
+    return { text: 'Остановлена', variant: 'pending' };
+  }
+
+  if (type === 'Ready' && cond.reason === 'Progressing') {
+    return { text: 'Запускается', variant: 'pending' };
+  }
+
   const detail = [cond.reason, cond.message].filter(Boolean).join(': ');
   return { text: detail || 'Ошибка', variant: 'error' };
 }
@@ -66,7 +74,7 @@ async function parseErrorMessage(res) {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState('workloads');
-  const [demoMode, setDemoMode] = useState(true);
+  const [demoMode, setDemoMode] = useState(false);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -435,7 +443,7 @@ export default function App() {
     e.preventDefault();
     setPubError('');
 
-    const pubName = pubNameInput.trim() || selectedWorkloadName.trim();
+    const pubName = selectedWorkloadName.trim();
     const chosenWorkload = readyWorkloads.find(
       (w) => w.metadata?.name === selectedWorkloadName
     );
@@ -569,9 +577,12 @@ export default function App() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-Route': selectedAlias,
+          
         },
         body: JSON.stringify({
+          model: selectedAlias,
+          stream: false,
+          max_tokens: 128,
           messages: [{ role: 'user', content: userText }],
         }),
       });
@@ -859,16 +870,7 @@ export default function App() {
             <div className="card">
               <h2>Создать публикацию (AIPublication)</h2>
               <form onSubmit={handleCreatePublication} className="form">
-                <label>
-                  Имя публикации
-                  <input
-                    type="text"
-                    name="publicationName"
-                    placeholder="например: ui-qwen"
-                    value={pubNameInput}
-                    onChange={(e) => setPubNameInput(e.target.value)}
-                  />
-                </label>
+                
 
                 <label>
                   Готовая нагрузка

@@ -5,18 +5,18 @@ export default defineConfig({
   plugins: [react()],
   base: '/ui/',
   server: {
+    host: '127.0.0.1',
     port: 3000,
+    strictPort: true,
     proxy: {
-      // Все запросы к K8s API идут через kubectl proxy (порт 8001)
       '/apis': {
-        target: 'http://localhost:8001',
+        target: 'http://127.0.0.1:8001',
         changeOrigin: true,
       },
-      // Запросы к опубликованным моделям идут через Gateway (порт 8080)
       '/gateway': {
-        target: 'http://localhost:8080',
+        target: 'http://127.0.0.1:18081',
         changeOrigin: true,
-        rewrite: (path) => path.replace(/^\/gateway/, ''),
+        rewrite: path => path.replace(/^\/gateway/, ''),
       },
     },
   },
