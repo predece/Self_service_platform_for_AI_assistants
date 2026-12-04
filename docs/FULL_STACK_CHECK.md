@@ -41,7 +41,7 @@ make deploy IMG=ai-self-service:regression
 kubectl -n ai-self-service-system rollout status deployment/ai-self-service-controller-manager --timeout=180s
 ```
 
-`config/default` deploys a single manager using `--controller=all`, its ServiceAccount, the generated combined ClusterRole, leader-election Role and bindings. The publication and workload `/finalizers` permissions allow `blockOwnerDeletion` owner references. No CR owner points from an AIWorkload to an AIPublication.
+`config/default` deploys a single manager using `--controller=all`, its ServiceAccount, the generated combined ClusterRole, leader-election Role and bindings. The publication and workload `/finalizers` permissions allow `blockOwnerDeletion` owner references. No CR owner points from an AIWorkload to an AIPublication. The manager also watches BackendTrafficPolicy for R-1; the full Envoy CRD installation is required.
 
 ## Qwen, Gateway and current-generation conditions
 
@@ -69,20 +69,16 @@ kubectl -n envoy-gateway-system port-forward "pod/$envoy_pod" "18081:$envoy_port
 ```
 
 ```bash
-ask_gateway() {
-  curl -fsS --max-time 120 http://127.0.0.1:18081/v1/chat/completions \
-    -H 'Content-Type: application/json' \
-    -d '{"model":"team-a/p5-qwen","messages":[{"role":"user","content":"Say hello."}],"stream":false,"max_tokens":16}'
-}
-ask_gateway | jq -e '.choices[0].message.content | select(length > 0)'
+source scripts/ask-gateway.sh
+# After enabling L-1, all Gateway checks need a valid token. Use the larger budget:
+# export TEAM_TOKEN="$(make -s team-token TEAM=team-b)"
+ask_gateway team-a/p5-qwen | jq -e '.choices[0].message.content | select(length > 0)'
 ```
 
 For P-4, an unknown alias must return 404:
 
 ```bash
-code=$(curl -sS --max-time 60 -o /dev/null -w '%{http_code}' \
-  http://127.0.0.1:18081/v1/chat/completions -H 'Content-Type: application/json' \
-  -d '{"model":"team-a/unknown-alias","messages":[{"role":"user","content":"Hello"}],"stream":false}')
+code=$(ask_gateway team-a/unknown-alias -o /dev/null -w '%{http_code}')
 test "$code" = 404
 ```
 
@@ -102,8 +98,8 @@ tokens() {
 }
 # Wait for the first scrape if no series exists yet.
 before=$(tokens)
-ask_gateway | jq '.usage'
-ask_gateway | jq '.usage'
+ask_gateway team-a/p5-qwen | jq '.usage'
+ask_gateway team-a/p5-qwen | jq '.usage'
 # Run after the next Prometheus scrape (configured every 3 seconds).
 after=$(tokens)
 jq -en --argjson before "$before" --argjson after "$after" \
@@ -115,7 +111,7 @@ kubectl -n team-a wait --for=create aigatewayroute/p5-qwen --timeout=90s
 kubectl -n team-a wait aigatewayroute/p5-qwen --for=condition=Accepted --timeout=90s
 test "$old_uid" != "$(kubectl -n team-a get aigatewayroute/p5-qwen -o jsonpath='{.metadata.uid}')"
 # Reopen the Envoy tunnel if its pod was replaced, then:
-ask_gateway | jq -e '.choices[0].message.content | select(length > 0)'
+ask_gateway team-a/p5-qwen | jq -e '.choices[0].message.content | select(length > 0)'
 ```
 
 ## Scale down/up and publication-only deletion
@@ -128,7 +124,7 @@ kubectl -n team-a get endpointslice -l kubernetes.io/service-name=p5-qwen -o jso
 # Wait for [] before asserting Gateway unavailability.
 kubectl -n team-a patch aiworkload/p5-qwen --type=merge -p '{"spec":{"replicas":1}}'
 bash scripts/wait-workload.sh p5-qwen True RolloutComplete 600
-ask_gateway | jq -e '.choices[0].message.content | select(length > 0)'
+ask_gateway team-a/p5-qwen | jq -e '.choices[0].message.content | select(length > 0)'
 kubectl -n team-a delete aipublication/p5-qwen
 kubectl -n team-a wait --for=delete aigatewayroute/p5-qwen --timeout=90s
 bash scripts/wait-workload.sh p5-qwen True RolloutComplete 120
@@ -142,3 +138,15 @@ Stop port forwards/proxy, then delete **only the lab created above**:
 kind delete cluster --name ai-workload-lab
 rm -f -- "$KUBECONFIG"
 ```
+
+## Extra assignments and JWT mode
+
+Continue with [EXTRA_VALIDATION.md](EXTRA_VALIDATION.md) for R-1 followed by L-1.
+The default lab remains usable without JWT until `make enable-team-limits` runs.
+After enabling it, use `TEAM_TOKEN` for **every** Gateway traffic check above,
+including unknown aliases, route recreation and fallback. Use `team-b` for base
+and R-1 checks so team-a's intentional 10-token budget does not obscure routing.
+The UI's existing Playground accepts a token in memory; use Vite's `/gateway`
+proxy (`npm run dev --prefix ui`) alongside the Kubernetes proxy and Gateway tunnel.
+The static `kubectl proxy --www` route serves Kubernetes CRUD but does not proxy
+`/gateway` to Envoy.

@@ -1,0 +1,11 @@
+# Overlay onto deploy/envoy-gateway-values.yaml, retaining the AI extension hooks.
+# Envoy Gateway provisions/configures the real gRPC rate limit service.
+config:
+  envoyGateway:
+    rateLimit:
+      backend:
+        type: Redis
+        redis:
+          url: redis.platform-system.svc.cluster.local:6379
+      timeout: 1s
+      failClosed: true

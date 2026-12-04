@@ -68,7 +68,9 @@ var _ = Describe("Manager", Ordered, func() {
 		Expect(err).NotTo(HaveOccurred(), "Failed to install CRDs")
 
 		By("installing external CRDs required by the Publication Controller")
-		cmd = exec.Command("kubectl", "apply", "-f", "config/crd/external")
+		// SecurityPolicy's official schema exceeds the client-side last-applied
+		// annotation limit. Preserve the full schema with server-side apply.
+		cmd = exec.Command("kubectl", "apply", "--server-side", "-f", "config/crd/external")
 		_, err = utils.Run(cmd)
 		Expect(err).NotTo(HaveOccurred())
 

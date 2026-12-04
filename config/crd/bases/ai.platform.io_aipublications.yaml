@@ -44,6 +44,35 @@ spec:
           spec:
             description: PublicationSpec describes the desired publication.
             properties:
+              backends:
+                description: |-
+                  Backends overrides the single same-name Service when non-empty.
+                  Order is significant: the first Service is primary, the second is backup.
+                items:
+                  description: PublicationBackend references a Service in the publication's
+                    own namespace.
+                  properties:
+                    modelName:
+                      enum:
+                      - qwen2.5:0.5b
+                      - smollm2:360m-instruct-q4_0
+                      - smollm2:135m-instruct-q4_0
+                      type: string
+                    serviceName:
+                      maxLength: 63
+                      minLength: 1
+                      pattern: ^[a-z]([a-z0-9-]*[a-z0-9])?$
+                      type: string
+                  required:
+                  - modelName
+                  - serviceName
+                  type: object
+                maxItems: 2
+                type: array
+                x-kubernetes-list-type: atomic
+                x-kubernetes-validations:
+                - message: backends must reference different Services
+                  rule: self.size() < 2 || self[0].serviceName != self[1].serviceName
               modelName:
                 description: |-
                   ModelName is the internal Ollama model.
@@ -122,6 +151,8 @@ spec:
         - message: name must start with a lowercase letter and contain only lowercase
             letters, digits and hyphens
           rule: self.metadata.name.matches('^[a-z]([a-z0-9-]*[a-z0-9])?$')
+        - message: name must be at most 63 characters
+          rule: size(self.metadata.name) <= 63
     served: true
     storage: true
     subresources:

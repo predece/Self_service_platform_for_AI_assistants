@@ -1,0 +1,77 @@
+# Deterministic OpenAI fixture from P-4/L-1. It never authenticates or rate limits;
+# only the real Gateway/JWT/Redis rate limit service may produce 401/403/429.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: qwen-stub
+  namespace: team-a
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: qwen-stub}
+  template:
+    metadata:
+      labels: {app: qwen-stub}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: openai-stub
+          image: node:22.16.0-alpine3.22
+          command: [node, -e]
+          args:
+            - |
+              require('node:http').createServer((req, res) => {
+                if (req.method !== 'POST' || req.url !== '/v1/chat/completions') return res.writeHead(404).end();
+                let body = '';
+                req.on('data', chunk => body += chunk);
+                req.on('end', () => {
+                  let input;
+                  try { input = JSON.parse(body); } catch { return res.writeHead(400).end(); }
+                  if (input.model !== 'qwen2.5:0.5b') return res.writeHead(400).end('unexpected model');
+                  res.writeHead(200, {'content-type':'application/json'}).end(JSON.stringify({
+                    id:'stub', object:'chat.completion', created:1, model:'qwen2.5:0.5b',
+                    choices:[{index:0,message:{role:'assistant',content:'backend saw the internal model name'},finish_reason:'stop'}],
+                    usage:{prompt_tokens:12,completion_tokens:4,total_tokens:16}
+                  }));
+                });
+              }).listen(8080, '0.0.0.0');
+          ports: [{name: http, containerPort: 8080}]
+          readinessProbe:
+            tcpSocket: {port: http}
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {cpu: 500m, memory: 128Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qwen-stub
+  namespace: team-a
+spec:
+  selector: {app: qwen-stub}
+  ports: [{name: http, port: 24324, targetPort: http}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: limit-qwen
+  namespace: team-a
+spec:
+  selector: {app: qwen-stub}
+  ports: [{name: http, port: 29738, targetPort: http}]
+---
+apiVersion: ai.platform.io/v1alpha1
+kind: AIPublication
+metadata:
+  name: qwen-stub
+  namespace: team-a
+spec:
+  modelName: qwen2.5:0.5b
+---
+apiVersion: ai.platform.io/v1alpha1
+kind: AIPublication
+metadata:
+  name: limit-qwen
+  namespace: team-a
+spec:
+  modelName: qwen2.5:0.5b

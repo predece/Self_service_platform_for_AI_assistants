@@ -184,3 +184,48 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
+
+## R-1: reserve model
+
+`AIPublication.spec.backends` accepts up to two distinct Service/model pairs in
+priority order; omission keeps the original single-Service publication. The
+controller owns both Envoy pairs and a health/retry policy, and removes obsolete
+backup resources when returning to one backend. The image now includes both
+SmolLM2 models as well as Qwen. The UI displays primary and backup in order.
+
+See [extra requirements and validation](docs/EXTRA_VALIDATION.md) for image build,
+load, deployment, `make smoke-routing`, and cleanup. The same public alias must
+produce 360M → 135M → 360M responses. Envtest alone does not establish failover.
+
+## L-1: team token budgets (opt-in)
+
+After the base scenario and R-1, run `make enable-team-limits` in the dedicated lab.
+This installs Redis, enables Envoy's rate limit service, and requires a signed JWT
+on the **whole Gateway**. Team budgets are shared across publications: `team-a`
+gets 10 total tokens/minute, `team-b` gets 1000. A completed response may exceed the
+remaining budget; the next request receives 429 until the next minute.
+
+```bash
+export LAB_KUBECONFIG="$PWD/.build/kubeconfig"
+source scripts/lab-env.sh
+make enable-team-limits
+kubectl create -f deploy/team-limits/stub.yaml
+# Open the Gateway tunnel as described in docs/FULL_STACK_CHECK.md.
+make smoke-team-limits
+export TEAM_TOKEN="$(make -s team-token TEAM=team-b)"
+source scripts/ask-gateway.sh
+ask_gateway team-a/p5-qwen -f
+```
+
+Use a valid team-b token for base routing, failover and unknown-alias checks after
+enablement. `make smoke-team-limits` verifies authorization, team membership,
+16-token responses followed by 429 on both routes, team-b independence and minute
+renewal. The Playground can send a JWT kept only in memory through Vite's existing
+`/gateway` proxy. Kubernetes CRUD does not require this Gateway token.
+
+See [EXTRA_VALIDATION.md](docs/EXTRA_VALIDATION.md) for all requirements, current
+results, version pins, issuer settings, fixture preparation and cleanup. Live
+acceptance remains unverified where kind cannot start; successful envtest/status
+checks do not demonstrate model traffic. `make test-integration ENVTEST_K8S_VERSION=1.34.1`
+adds schema/reconcile checks using the pinned published Envoy Helm CRDs (requires
+Helm 3), without contacting an ambient Kubernetes cluster.

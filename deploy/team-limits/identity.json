@@ -1,0 +1,6 @@
+{
+  "issuer": "https://ai-platform.local",
+  "audience": "ai-gateway",
+  "teams": ["team-a", "team-b"],
+  "lifetimeSeconds": 3600
+}

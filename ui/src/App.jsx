@@ -138,6 +138,7 @@ export default function App() {
   const [prompt, setPrompt] = useState('Привет! Проверь работу маршрута.');
   const [chatHistory, setChatHistory] = useState([]);
   const [sending, setSending] = useState(false);
+  const [teamToken, setTeamToken] = useState('');
 
   const readyWorkloads = workloads.filter(isWorkloadReadyCurrentGen);
 
@@ -611,7 +612,7 @@ export default function App() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          
+          ...(teamToken.trim() ? { Authorization: `Bearer ${teamToken.trim()}` } : {}),
         },
         body: JSON.stringify({
           model: selectedAlias,
@@ -974,7 +975,9 @@ export default function App() {
                             <code>{alias}</code>
                           </td>
                           <td>
-                            <code>{p.spec?.modelName || '-'}</code>
+                            <code>{p.spec?.backends?.length
+                              ? p.spec.backends.map((b) => `${b.serviceName}: ${b.modelName}`).join(' → ')
+                              : p.spec?.modelName || 'qwen2.5:0.5b'}</code>
                           </td>
                           <td>
                             <span className={`badge ${statusView.variant}`}>
@@ -1045,6 +1048,11 @@ export default function App() {
               </div>
             </div>
 
+            <label>
+              JWT команды (после включения лимитов)
+              <input type="password" autoComplete="off" value={teamToken}
+                onChange={(e) => setTeamToken(e.target.value)} />
+            </label>
             <div className="chat-window">
               {chatHistory.length === 0 && (
                 <div className="empty">Отправьте тестовый запрос...</div>

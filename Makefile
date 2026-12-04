@@ -254,3 +254,21 @@ endef
 define gomodver
 $(shell go list -m -f '{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}' $(1) 2>/dev/null)
 endef
+
+.PHONY: smoke-routing
+smoke-routing: ## Verify real primary -> backup -> primary traffic on the dedicated lab.
+	bash scripts/smoke-routing.sh
+
+.PHONY: enable-team-limits team-token smoke-team-limits
+enable-team-limits: ## Enable Gateway JWT, Redis and shared per-team token budgets in the lab.
+	bash scripts/enable-team-limits.sh
+
+team-token: ## Print a locally signed classroom JWT (TEAM=team-a or team-b).
+	@node scripts/team-token.mjs token "$(TEAM)"
+
+smoke-team-limits: ## Verify real Gateway auth, cross-route budgets and window renewal.
+	bash scripts/smoke-team-limits.sh
+
+.PHONY: test-integration
+test-integration: manifests generate fmt vet setup-envtest ## Test against pinned published Envoy schemas in envtest (no live cluster).
+	KUBEBUILDER_ASSETS="$(shell "$(ENVTEST)" use $(ENVTEST_K8S_VERSION) --bin-dir "$(LOCALBIN)" -p path)" bash scripts/test-integration.sh
