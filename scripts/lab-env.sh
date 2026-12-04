@@ -1,5 +1,12 @@
 #!/usr/bin/env bash
-export KUBECONFIG="$HOME/projects/ai-self-service/.build/kubeconfig"
+# BASH_SOURCE works both when executed and when sourced from another directory.
+lab_project_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+export KUBECONFIG="${LAB_KUBECONFIG:-${KUBECONFIG:-$lab_project_root/.build/kubeconfig}}"
+# Resolve explicit relative overrides once, before callers change directory.
+if [[ "$KUBECONFIG" != /* ]]; then
+  export KUBECONFIG="$PWD/$KUBECONFIG"
+fi
+unset lab_project_root
 lab_guard() {
   local context
   if [[ ! -f "$KUBECONFIG" ]]; then

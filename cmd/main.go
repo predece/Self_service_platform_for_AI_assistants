@@ -201,8 +201,9 @@ func main() {
 
 	if controllerMode == modeAll || controllerMode == modePublication {
 		if err := (&controller.AIPublicationReconciler{
-			Client: mgr.GetClient(),
-			Scheme: mgr.GetScheme(),
+			Client:    mgr.GetClient(),
+			APIReader: mgr.GetAPIReader(),
+			Scheme:    mgr.GetScheme(),
 		}).SetupWithManager(mgr); err != nil {
 			setupLog.Error(err, "Failed to create controller", "controller", "aipublication")
 			os.Exit(1)

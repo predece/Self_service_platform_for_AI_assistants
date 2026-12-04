@@ -1,5 +1,4 @@
 //go:build e2e
-// +build e2e
 
 /*
 Copyright 2026.
@@ -23,6 +22,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -30,6 +30,8 @@ import (
 
 	"github.com/alex/ai-self-service/test/utils"
 )
+
+const envEnabled = "true"
 
 var (
 	// managerImage is the manager image to be built and loaded for testing.
@@ -51,6 +53,14 @@ func TestE2E(t *testing.T) {
 }
 
 var _ = BeforeSuite(func() {
+	// Fail before any cluster mutation if the isolation wrapper was bypassed.
+	Expect(os.Getenv("E2E_CLUSTER_OWNED")).To(Equal(envEnabled), "Run make test-e2e")
+	Expect(os.Getenv("KUBECONFIG")).NotTo(BeEmpty())
+	Expect(os.Getenv("KIND_CLUSTER")).NotTo(BeEmpty())
+	contextOutput, contextErr := utils.Run(exec.Command("kubectl", "config", "current-context"))
+	Expect(contextErr).NotTo(HaveOccurred())
+	Expect(strings.TrimSpace(contextOutput)).To(Equal("kind-" + os.Getenv("KIND_CLUSTER")))
+
 	By("building the manager image")
 	cmd := exec.Command("make", "docker-build", fmt.Sprintf("IMG=%s", managerImage))
 	_, err := utils.Run(cmd)
@@ -74,7 +84,7 @@ var _ = AfterSuite(func() {
 // This prevents local kubectl configurations from affecting test behavior.
 // To enable kuberc, set: KUBECTL_KUBERC=true
 func configureKubectlKubeRC() {
-	if os.Getenv("KUBECTL_KUBERC") != "true" {
+	if os.Getenv("KUBECTL_KUBERC") != envEnabled {
 		By("disabling kubectl kuberc for test isolation")
 		err := os.Setenv("KUBECTL_KUBERC", "false")
 		ExpectWithOffset(1, err).NotTo(HaveOccurred(), "Failed to disable kubectl kuberc")
@@ -88,7 +98,7 @@ func configureKubectlKubeRC() {
 // setupCertManager installs CertManager if needed for webhook tests.
 // Skips installation if CERT_MANAGER_INSTALL_SKIP=true or if already present.
 func setupCertManager() {
-	if os.Getenv("CERT_MANAGER_INSTALL_SKIP") == "true" {
+	if os.Getenv("CERT_MANAGER_INSTALL_SKIP") == envEnabled {
 		_, _ = fmt.Fprintf(GinkgoWriter, "Skipping CertManager installation (CERT_MANAGER_INSTALL_SKIP=true)\n")
 		return
 	}

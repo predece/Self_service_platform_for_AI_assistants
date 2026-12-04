@@ -71,28 +71,23 @@ test: manifests generate fmt vet setup-envtest ## Run tests.
 # - CERT_MANAGER_INSTALL_SKIP=true
 KIND_CLUSTER ?= ai-self-service-test-e2e
 
+KIND_IMAGE ?= kindest/node:v1.34.2
+
 .PHONY: setup-test-e2e
-setup-test-e2e: ## Set up a Kind cluster for e2e tests if it does not exist
-	@command -v $(KIND) >/dev/null 2>&1 || { \
-		echo "Kind is not installed. Please install Kind manually."; \
-		exit 1; \
-	}
-	@case "$$($(KIND) get clusters)" in \
-		*"$(KIND_CLUSTER)"*) \
-			echo "Kind cluster '$(KIND_CLUSTER)' already exists. Skipping creation." ;; \
-		*) \
-			echo "Creating Kind cluster '$(KIND_CLUSTER)'..."; \
-			$(KIND) create cluster --name $(KIND_CLUSTER) ;; \
-	esac
+setup-test-e2e: ## Verify isolated Kind setup; dispose of the temporary cluster on exit.
+	KIND="$(KIND)" KUBECTL="$(KUBECTL)" KIND_CLUSTER="$(KIND_CLUSTER)" KIND_IMAGE="$(KIND_IMAGE)" bash scripts/test-e2e.sh true
 
 .PHONY: test-e2e
-test-e2e: setup-test-e2e manifests generate fmt vet ## Run the e2e tests. Expected an isolated environment using Kind.
-	KIND=$(KIND) KIND_CLUSTER=$(KIND_CLUSTER) go test -tags=e2e ./test/e2e/ -v -ginkgo.v
-	$(MAKE) cleanup-test-e2e
+test-e2e: manifests generate fmt vet ## Run tests in a fresh Kind cluster, always cleaned up.
+	KIND="$(KIND)" KUBECTL="$(KUBECTL)" KIND_CLUSTER="$(KIND_CLUSTER)" KIND_IMAGE="$(KIND_IMAGE)" bash scripts/test-e2e.sh go test -tags=e2e ./test/e2e/ -v -ginkgo.v
 
 .PHONY: cleanup-test-e2e
-cleanup-test-e2e: ## Tear down the Kind cluster used for e2e tests
-	@$(KIND) delete cluster --name $(KIND_CLUSTER)
+cleanup-test-e2e: ## Cleanup is automatic and limited to the cluster owned by each test run.
+	@echo "scripts/test-e2e.sh cleans up its own cluster and kubeconfig on exit."
+
+.PHONY: test-scripts
+test-scripts: ## Test command failure paths and isolation without accessing a cluster.
+	python3 -m unittest discover -s test/scripts -v
 
 .PHONY: lint
 lint: golangci-lint ## Run golangci-lint linter
@@ -160,13 +155,13 @@ endif
 
 .PHONY: install
 install: manifests kustomize ## Install CRDs into the K8s cluster specified in ~/.kube/config.
-	@out="$$( "$(KUSTOMIZE)" build config/crd 2>/dev/null || true )"; \
-	if [ -n "$$out" ]; then echo "$$out" | "$(KUBECTL)" apply -f -; else echo "No CRDs to install; skipping."; fi
+	@out="$$( "$(KUSTOMIZE)" build config/crd )"; \
+	printf '%s\n' "$$out" | "$(KUBECTL)" apply -f -
 
 .PHONY: uninstall
 uninstall: manifests kustomize ## Uninstall CRDs from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
-	@out="$$( "$(KUSTOMIZE)" build config/crd 2>/dev/null || true )"; \
-	if [ -n "$$out" ]; then echo "$$out" | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -; else echo "No CRDs to delete; skipping."; fi
+	@out="$$( "$(KUSTOMIZE)" build config/crd )"; \
+	printf '%s\n' "$$out" | "$(KUBECTL)" delete --ignore-not-found=$(ignore-not-found) -f -
 
 .PHONY: deploy
 deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in ~/.kube/config.

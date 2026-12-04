@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
-source scripts/lab-env.sh
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+source "$script_dir/lab-env.sh"
+cd "$script_dir/.."
 name=${1:?Pass the AIWorkload name}
 wanted_status=${2:-True}
 wanted_reason=${3:-RolloutComplete}

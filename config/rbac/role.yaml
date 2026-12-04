@@ -18,6 +18,7 @@ rules:
 - apiGroups:
   - ai.platform.io
   resources:
+  - aipublications
   - aiworkloads
   verbs:
   - get
@@ -26,23 +27,50 @@ rules:
 - apiGroups:
   - ai.platform.io
   resources:
+  - aipublications/finalizers
   - aiworkloads/finalizers
   verbs:
   - update
 - apiGroups:
   - ai.platform.io
   resources:
+  - aipublications/status
   - aiworkloads/status
   verbs:
   - get
   - patch
   - update
 - apiGroups:
+  - aigateway.envoyproxy.io
+  resources:
+  - aigatewayroutes
+  - aiservicebackends
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
   - apps
   resources:
   - deployments
   verbs:
   - create
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - gateway.envoyproxy.io
+  resources:
+  - backends
+  verbs:
+  - create
+  - delete
   - get
   - list
   - patch

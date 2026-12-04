@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Cpu,
   Globe,
@@ -72,19 +72,7 @@ async function parseErrorMessage(res) {
   }
 }
 
-export default function App() {
-  const [activeTab, setActiveTab] = useState('workloads');
-  const [demoMode, setDemoMode] = useState(false);
-  const [autoRefresh, setAutoRefresh] = useState(true);
-  const [loading, setLoading] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [pubSubmitting, setPubSubmitting] = useState(false);
-  const [statusMsg, setStatusMsg] = useState('');
-  const [formError, setFormError] = useState('');
-  const [pubError, setPubError] = useState('');
-  const [copiedAlias, setCopiedAlias] = useState('');
-
-  const [workloads, setWorkloads] = useState([
+const DEMO_WORKLOADS = [
     {
       metadata: { name: 'gemma-assistant', namespace: NAMESPACE, generation: 1, resourceVersion: '1' },
       spec: {
@@ -99,9 +87,9 @@ export default function App() {
         conditions: [{ type: 'Ready', status: 'True', observedGeneration: 1 }],
       },
     },
-  ]);
+  ];
 
-  const [publications, setPublications] = useState([
+const DEMO_PUBLICATIONS = [
     {
       metadata: { name: 'my-gemma', namespace: NAMESPACE, generation: 1, resourceVersion: '1' },
       spec: { modelName: 'gemma:2b' },
@@ -109,10 +97,30 @@ export default function App() {
         conditions: [{ type: 'Configured', status: 'True', observedGeneration: 1 }],
       },
     },
-  ]);
+  ];
+
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState('workloads');
+  const [demoMode, setDemoMode] = useState(false);
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [pubSubmitting, setPubSubmitting] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
+  const [formError, setFormError] = useState('');
+  const [pubError, setPubError] = useState('');
+  const [copiedAlias, setCopiedAlias] = useState('');
+
+  const [workloads, setWorkloads] = useState([]);
+  const [publications, setPublications] = useState([]);
+  const [loadError, setLoadError] = useState('');
+  const requestVersion = useRef(0);
+  const modeRef = useRef(false);
 
   // Состояние формы создания/редактирования нагрузки (UI-2)
   const [editingWorkloadName, setEditingWorkloadName] = useState(null);
+  const [editingResourceVersion, setEditingResourceVersion] = useState(null);
   const [nameInput, setNameInput] = useState('');
   const [modelNameInput, setModelNameInput] = useState('qwen2.5:0.5b');
   const [replicasInput, setReplicasInput] = useState(1);
@@ -126,7 +134,7 @@ export default function App() {
   const [selectedWorkloadName, setSelectedWorkloadName] = useState('');
 
   // Playground
-  const [selectedAlias, setSelectedAlias] = useState(`${NAMESPACE}/my-gemma`);
+  const [selectedAlias, setSelectedAlias] = useState('');
   const [prompt, setPrompt] = useState('Привет! Проверь работу маршрута.');
   const [chatHistory, setChatHistory] = useState([]);
   const [sending, setSending] = useState(false);
@@ -135,6 +143,7 @@ export default function App() {
 
   const resetWorkloadForm = () => {
     setEditingWorkloadName(null);
+    setEditingResourceVersion(null);
     setNameInput('');
     setModelNameInput('qwen2.5:0.5b');
     setReplicasInput(1);
@@ -147,6 +156,7 @@ export default function App() {
 
   const startEditWorkload = useCallback((workload, errorText = '') => {
     setEditingWorkloadName(workload.metadata.name);
+    setEditingResourceVersion(workload.metadata.resourceVersion || null);
     setNameInput(workload.metadata.name);
     setModelNameInput(workload.spec?.modelName || '');
     setReplicasInput(workload.spec?.replicas ?? 0);
@@ -160,7 +170,8 @@ export default function App() {
 
   const fetchResources = useCallback(
     async (silent = false) => {
-      if (demoMode) return;
+      if (demoMode || modeRef.current) return;
+      const version = ++requestVersion.current;
       if (!silent) setLoading(true);
       try {
         const [wRes, pRes] = await Promise.all([
@@ -179,6 +190,8 @@ export default function App() {
         const nextWorkloads = Array.isArray(wData.items) ? wData.items : [];
         const nextPublications = Array.isArray(pData.items) ? pData.items : [];
 
+        if (version !== requestVersion.current) return;
+        setLoadError('');
         setWorkloads(nextWorkloads);
         setPublications(nextPublications);
 
@@ -199,9 +212,10 @@ export default function App() {
           setStatusMsg(`Синхронизировано с Kube API (${NAMESPACE})`);
         }
       } catch (err) {
-        setStatusMsg(`Ошибка связи с Kube Proxy: ${err.message}`);
+        if (version !== requestVersion.current) return;
+        setLoadError(`Ошибка связи с Kube Proxy: ${err.message}`);
       } finally {
-        if (!silent) setLoading(false);
+        if (version === requestVersion.current) setLoading(false);
       }
     },
     [demoMode]
@@ -233,6 +247,22 @@ export default function App() {
       setSelectedAlias('');
     }
   }, [demoMode, publications, selectedAlias]);
+
+  const changeMode = (nextDemoMode) => {
+    ++requestVersion.current; // Invalidate pending API responses from the previous mode.
+    modeRef.current = nextDemoMode;
+    setDemoMode(nextDemoMode);
+    setWorkloads(nextDemoMode ? structuredClone(DEMO_WORKLOADS) : []);
+    setPublications(nextDemoMode ? structuredClone(DEMO_PUBLICATIONS) : []);
+    resetWorkloadForm();
+    setSelectedWorkloadName('');
+    setSelectedAlias('');
+    setPubNameInput('');
+    setPubError('');
+    setLoadError('');
+    setStatusMsg('');
+    setLoading(!nextDemoMode);
+  };
 
   const buildSpecFromState = () => ({
     modelName: modelNameInput.trim(),
@@ -266,7 +296,7 @@ export default function App() {
     // Редактирование существующей нагрузки (PATCH с resourceVersion)
     if (editingWorkloadName) {
       const target = workloads.find((w) => w.metadata?.name === editingWorkloadName);
-      const resourceVersion = target?.metadata?.resourceVersion;
+      const resourceVersion = editingResourceVersion;
       const nextGeneration = (target?.metadata?.generation ?? 1) + 1;
 
       if (demoMode) {
@@ -301,35 +331,39 @@ export default function App() {
         return;
       }
 
+      if (!resourceVersion) {
+        setFormError('Нет resourceVersion. Обновите список и откройте редактирование заново.');
+        return;
+      }
+
       setSubmitting(true);
       try {
         const res = await fetch(itemUrl('aiworkloads', editingWorkloadName), {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/merge-patch+json' },
           body: JSON.stringify({
-            metadata: resourceVersion ? { resourceVersion } : undefined,
+            metadata: { resourceVersion },
             spec,
           }),
         });
 
         if (res.status === 409) {
           const conflictMsg = await parseErrorMessage(res);
+          setEditingResourceVersion(null);
+          setFormError(`Конфликт версии ресурса (409): ${conflictMsg}. Обновите список и откройте редактирование заново.`);
           await fetchResources(true);
-          const updatedRes = await fetch(collectionUrl('aiworkloads'));
-          if (updatedRes.ok) {
-            const updatedData = await updatedRes.json();
-            const freshItems = updatedData.items || [];
-            setWorkloads(freshItems);
-            const freshTarget = freshItems.find((w) => w.metadata?.name === editingWorkloadName);
-            if (freshTarget) {
+          try {
+            const updatedRes = await fetch(itemUrl('aiworkloads', editingWorkloadName));
+            if (updatedRes.ok) {
+              const freshTarget = await updatedRes.json();
               startEditWorkload(
                 freshTarget,
                 `Конфликт версии ресурса (409): ${conflictMsg}. Данные обновлены, проверьте поля и сохраните снова.`
               );
-              return;
             }
+          } catch (refreshError) {
+            setFormError(`Конфликт версии ресурса (409): ${conflictMsg}. Не удалось перечитать ресурс: ${refreshError.message}. Обновите список и откройте редактирование заново.`);
           }
-          setFormError(`Конфликт версии ресурса (409): ${conflictMsg}`);
           return;
         }
 
@@ -624,7 +658,8 @@ export default function App() {
             <input
               type="checkbox"
               checked={!demoMode}
-              onChange={(e) => setDemoMode(!e.target.checked)}
+              onChange={(e) => changeMode(!e.target.checked)}
+              disabled={submitting || pubSubmitting || sending}
             />
             <span>{demoMode ? 'Режим: Демо-стенд' : 'Режим: Живой Kube Proxy'}</span>
           </label>
@@ -652,6 +687,10 @@ export default function App() {
         </div>
       </header>
 
+      {loading && <div role="status" className="status-banner">Загрузка ресурсов…</div>}
+      {loadError && <div role="alert" className="status-banner">
+        {loadError}{(workloads.length > 0 || publications.length > 0) && ' — ранее полученные данные могут быть неактуальны.'}
+      </div>}
       {statusMsg && <div className="status-banner">{statusMsg}</div>}
 
       <nav className="tabs">

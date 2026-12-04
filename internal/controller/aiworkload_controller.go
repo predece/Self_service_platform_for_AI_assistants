@@ -20,6 +20,7 @@ import (
 )
 
 const (
+	httpPortName        = "http"
 	workloadUIDLabel    = "ai.platform.io/workload-uid"
 	ollamaContainerName = "ollama"
 )
@@ -83,7 +84,7 @@ func (r *AIWorkloadReconciler) ensureDeployment(ctx context.Context, w *aiv1alph
 		c.Image = r.ModelImage
 		c.ImagePullPolicy = corev1.PullIfNotPresent
 		c.Resources = *w.Spec.Resources.DeepCopy()
-		c.Ports = []corev1.ContainerPort{{Name: "http", ContainerPort: 11434, Protocol: corev1.ProtocolTCP}}
+		c.Ports = []corev1.ContainerPort{{Name: httpPortName, ContainerPort: 11434, Protocol: corev1.ProtocolTCP}}
 		c.ReadinessProbe = &corev1.Probe{
 			ProbeHandler: corev1.ProbeHandler{Exec: &corev1.ExecAction{Command: []string{
 				"env", "OLLAMA_HOST=127.0.0.1:11434", "ollama", "show", w.Spec.ModelName,
@@ -103,8 +104,8 @@ func (r *AIWorkloadReconciler) ensureService(ctx context.Context, w *aiv1alpha1.
 		s.Spec.Selector = map[string]string{workloadUIDLabel: string(w.UID)}
 		s.Spec.PublishNotReadyAddresses = false
 		s.Spec.Ports = []corev1.ServicePort{{
-			Name: "http", Port: platform.ServicePort(w.Namespace, w.Name),
-			TargetPort: intstr.FromString("http"), Protocol: corev1.ProtocolTCP,
+			Name: httpPortName, Port: platform.ServicePort(w.Namespace, w.Name),
+			TargetPort: intstr.FromString(httpPortName), Protocol: corev1.ProtocolTCP,
 		}}
 		return nil
 	})

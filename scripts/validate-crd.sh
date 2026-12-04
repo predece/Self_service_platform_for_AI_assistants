@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
-source scripts/lab-env.sh
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+source "$script_dir/lab-env.sh"
+cd "$script_dir/.."
 base=$(kubectl create --dry-run=client -f config/samples/ai_v1alpha1_aiworkload.yaml -o json)
 valid() {
   jq "$1" <<<"$base" | kubectl create --validate=false --dry-run=server -f - >/dev/null

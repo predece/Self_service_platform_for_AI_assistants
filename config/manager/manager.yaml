@@ -38,7 +38,7 @@ spec:
       - name: manager
         command: ["/manager"]
         args:
-        - --controller=workload
+        - --controller=all
         - --model-image=ollama-classroom:dev
         - --leader-elect
         - --health-probe-bind-address=:8081
