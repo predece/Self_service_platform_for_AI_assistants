@@ -1,0 +1,50 @@
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: manager-role
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - services
+  verbs:
+  - create
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - ai.platform.io
+  resources:
+  - aiworkloads
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ai.platform.io
+  resources:
+  - aiworkloads/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - ai.platform.io
+  resources:
+  - aiworkloads/status
+  verbs:
+  - get
+  - patch
+  - update
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  verbs:
+  - create
+  - get
+  - list
+  - patch
+  - update
+  - watch

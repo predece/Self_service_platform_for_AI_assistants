@@ -1,0 +1,15 @@
+apiVersion: ai.platform.io/v1alpha1
+kind: AIWorkload
+metadata:
+  name: p5-qwen
+  namespace: team-a
+spec:
+  modelName: qwen2.5:0.5b
+  replicas: 1
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 3Gi
