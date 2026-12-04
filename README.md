@@ -184,3 +184,15 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
+
+## R-1: reserve model
+
+`AIPublication.spec.backends` accepts up to two distinct Service/model pairs in
+priority order; omission keeps the original single-Service publication. The
+controller owns both Envoy pairs and a health/retry policy, and removes obsolete
+backup resources when returning to one backend. The image now includes both
+SmolLM2 models as well as Qwen. The UI displays primary and backup in order.
+
+See [extra requirements and validation](docs/EXTRA_VALIDATION.md) for image build,
+load, deployment, `make smoke-routing`, and cleanup. The same public alias must
+produce 360M → 135M → 360M responses. Envtest alone does not establish failover.

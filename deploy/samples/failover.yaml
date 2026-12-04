@@ -1,0 +1,35 @@
+apiVersion: ai.platform.io/v1alpha1
+kind: AIWorkload
+metadata:
+  name: chat-main
+  namespace: team-a
+spec:
+  modelName: smollm2:360m-instruct-q4_0
+  replicas: 1
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {cpu: "2", memory: 2Gi}
+---
+apiVersion: ai.platform.io/v1alpha1
+kind: AIWorkload
+metadata:
+  name: chat-backup
+  namespace: team-a
+spec:
+  modelName: smollm2:135m-instruct-q4_0
+  replicas: 1
+  resources:
+    requests: {cpu: 250m, memory: 256Mi}
+    limits: {cpu: "2", memory: 1Gi}
+---
+apiVersion: ai.platform.io/v1alpha1
+kind: AIPublication
+metadata:
+  name: chat
+  namespace: team-a
+spec:
+  backends:
+    - serviceName: chat-main
+      modelName: smollm2:360m-instruct-q4_0
+    - serviceName: chat-backup
+      modelName: smollm2:135m-instruct-q4_0

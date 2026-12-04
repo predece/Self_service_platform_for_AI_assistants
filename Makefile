@@ -254,3 +254,7 @@ endef
 define gomodver
 $(shell go list -m -f '{{if .Replace}}{{.Replace.Version}}{{else}}{{.Version}}{{end}}' $(1) 2>/dev/null)
 endef
+
+.PHONY: smoke-routing
+smoke-routing: ## Verify real primary -> backup -> primary traffic on the dedicated lab.
+	bash scripts/smoke-routing.sh

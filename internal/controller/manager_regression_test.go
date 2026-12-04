@@ -81,6 +81,18 @@ var _ = Describe("Manager permissions and watches", func() {
 			g.Expect(k8sClient.Get(ctx, key, route)).To(Succeed())
 			g.Expect(route.GetUID()).NotTo(Equal(oldUID))
 		}, 8*time.Second, 50*time.Millisecond).Should(Succeed())
+		publication.Spec.Backends = failoverBackends()
+		Expect(k8sClient.Update(ctx, publication)).To(Succeed())
+		policy := envoyObject(trafficPolicyGVK)
+		Eventually(func(g Gomega) {
+			g.Expect(k8sClient.Get(ctx, key, policy)).To(Succeed())
+		}, 8*time.Second, 50*time.Millisecond).Should(Succeed())
+		oldPolicyUID := policy.GetUID()
+		Expect(k8sClient.Delete(ctx, policy)).To(Succeed())
+		Eventually(func(g Gomega) {
+			g.Expect(k8sClient.Get(ctx, key, policy)).To(Succeed())
+			g.Expect(policy.GetUID()).NotTo(Equal(oldPolicyUID))
+		}, 8*time.Second, 50*time.Millisecond).Should(Succeed())
 		Expect(k8sClient.Delete(ctx, publication)).To(Succeed())
 		Expect(k8sClient.Get(ctx, key, w)).To(Succeed())
 	})

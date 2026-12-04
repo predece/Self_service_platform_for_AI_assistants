@@ -12,7 +12,7 @@ RUN useradd --uid 10001 --create-home ollama && \
 COPY bake-models.sh /usr/local/bin/bake-models.sh
 RUN chmod 0755 /usr/local/bin/bake-models.sh
 USER 10001:10001
-ARG MODELS="qwen2.5:0.5b"
+ARG MODELS="qwen2.5:0.5b smollm2:360m-instruct-q4_0 smollm2:135m-instruct-q4_0"
 RUN /usr/local/bin/bake-models.sh ${MODELS}
 EXPOSE 11434
 ENTRYPOINT ["/bin/ollama"]

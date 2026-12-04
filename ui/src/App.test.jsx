@@ -184,3 +184,14 @@ describe('real App with a controlled Kubernetes API', () => {
     expect(requests.filter(x => x.method === 'DELETE').every(x => x.url.includes('/aipublications/'))).toBe(true);
   });
 });
+
+// R-1 resources created through YAML remain understandable in the existing UI.
+it('shows primary and backup models in order without changing the public alias', async () => {
+  server.publications = [{ metadata: { name: 'chat', namespace: 'team-a', generation: 1 },
+    spec: { backends: [{ serviceName: 'chat-main', modelName: 'smollm2:360m-instruct-q4_0' },
+      { serviceName: 'chat-backup', modelName: 'smollm2:135m-instruct-q4_0' }] } }];
+  render(<App />);
+  fireEvent.click(screen.getByRole('button', { name: /Публикации/ }));
+  expect(await screen.findByText('chat-main: smollm2:360m-instruct-q4_0 → chat-backup: smollm2:135m-instruct-q4_0')).toBeTruthy();
+  expect(screen.getByText('team-a/chat')).toBeTruthy();
+});

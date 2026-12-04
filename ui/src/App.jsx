@@ -974,7 +974,9 @@ export default function App() {
                             <code>{alias}</code>
                           </td>
                           <td>
-                            <code>{p.spec?.modelName || '-'}</code>
+                            <code>{p.spec?.backends?.length
+                              ? p.spec.backends.map((b) => `${b.serviceName}: ${b.modelName}`).join(' → ')
+                              : p.spec?.modelName || 'qwen2.5:0.5b'}</code>
                           </td>
                           <td>
                             <span className={`badge ${statusView.variant}`}>
