@@ -307,3 +307,14 @@ make kustomize
 bin/kustomize build config/default >/tmp/ai-self-service.yaml
 git diff --check
 ```
+
+### Final e2e installation correction
+
+Reviewing the e2e installation path exposed a new compatibility issue: the official
+SecurityPolicy CRD serializes to 305,352 JSON bytes, exceeding the 262,144-byte
+Kubernetes annotations limit used by client-side apply. The isolated e2e runner
+now uses `kubectl apply --server-side` for external CRDs. An additional envtest case
+reproduces rejection of the oversized last-applied annotation and verifies a
+successful server-side dry-run with the full schema. The subsequent Go suite,
+ordinary/e2e lint and e2e compilation passed. No schema fields were removed to
+bypass the limit.

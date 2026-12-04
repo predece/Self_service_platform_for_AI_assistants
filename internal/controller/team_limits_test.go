@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"encoding/json"
 	"os"
 
 	aiv1alpha1 "github.com/alex/ai-self-service/api/v1alpha1"
@@ -9,11 +10,30 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/yaml"
 )
 
 var _ = Describe("L-1 token budgets", func() {
+	It("installs the full SecurityPolicy CRD via server-side apply without an oversized annotation", func() {
+		obj := envoyObject(schema.GroupVersionKind{Group: "apiextensions.k8s.io", Version: "v1", Kind: "CustomResourceDefinition"})
+		Expect(k8sClient.Get(ctx, client.ObjectKey{Name: "securitypolicies.gateway.envoyproxy.io"}, obj)).To(Succeed())
+		originalAnnotations := obj.GetAnnotations()
+		serialized, err := json.Marshal(obj.Object)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(len(serialized)).To(BeNumerically(">", 262144))
+		obj.SetAnnotations(map[string]string{"kubectl.kubernetes.io/last-applied-configuration": string(serialized)})
+		err = k8sClient.Update(ctx, obj, client.DryRunAll)
+		Expect(apierrors.IsInvalid(err)).To(BeTrue())
+		Expect(err.Error()).To(ContainSubstring("metadata.annotations"))
+		obj.SetAnnotations(originalAnnotations)
+		for _, field := range []string{"managedFields", "resourceVersion", "uid", "creationTimestamp"} {
+			unstructured.RemoveNestedField(obj.Object, "metadata", field)
+		}
+		unstructured.RemoveNestedField(obj.Object, "status")
+		Expect(k8sClient.Apply(ctx, client.ApplyConfigurationFromUnstructured(obj), client.FieldOwner("external-fixtures"), client.DryRunAll)).To(Succeed())
+	})
 	It("persists TotalToken metadata on single and failover routes", func() {
 		for _, backends := range [][]aiv1alpha1.PublicationBackend{nil, failoverBackends()} {
 			p := &aiv1alpha1.AIPublication{ObjectMeta: metav1.ObjectMeta{Name: "cost-route", Namespace: routingNamespace}, Spec: aiv1alpha1.PublicationSpec{Backends: backends}}
