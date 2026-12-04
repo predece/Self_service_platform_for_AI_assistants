@@ -73,6 +73,19 @@ var _ = Describe("R-1 routing", func() {
 		Expect(err).NotTo(HaveOccurred())
 		Expect(k8sClient.Get(ctx, key, p)).To(Succeed())
 	}
+	It("supports a 63-character publication name including its suffixed backup children", func() {
+		Expect(k8sClient.Delete(ctx, p)).To(Succeed())
+		p = &aiv1alpha1.AIPublication{
+			ObjectMeta: metav1.ObjectMeta{Name: strings.Repeat("r", 63), Namespace: routingNamespace},
+			Spec:       aiv1alpha1.PublicationSpec{Backends: failoverBackends()},
+		}
+		Expect(k8sClient.Create(ctx, p)).To(Succeed())
+		key = client.ObjectKeyFromObject(p)
+		reconcile()
+		for _, gvk := range []schema.GroupVersionKind{backendGVK, aiBackendGVK} {
+			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: p.Name + ".backup"}, envoyObject(gvk))).To(Succeed())
+		}
+	})
 	It("creates priorities, DNS, ServicePorts, per-backend models and the specified retry/health policy", func() {
 		reconcile()
 		for _, res := range publicationResources(p) {

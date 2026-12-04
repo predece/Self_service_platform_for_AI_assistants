@@ -65,10 +65,14 @@ var _ = BeforeSuite(func() {
 	// +kubebuilder:scaffold:scheme
 
 	By("bootstrapping test environment")
+	externalCRDs := os.Getenv("EXTERNAL_CRD_DIRECTORY")
+	if externalCRDs == "" {
+		externalCRDs = filepath.Join("..", "..", "config", "crd", "external")
+	}
 	testEnv = &envtest.Environment{
 		CRDDirectoryPaths: []string{
 			filepath.Join("..", "..", "config", "crd", "bases"),
-			filepath.Join("..", "..", "config", "crd", "external"),
+			externalCRDs,
 		},
 		ErrorIfCRDPathMissing: true,
 	}

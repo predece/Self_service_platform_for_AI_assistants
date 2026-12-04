@@ -88,6 +88,7 @@ func publicationResources(p *aiv1alpha1.AIPublication) []envoyResource {
 		})
 	}
 	route := envoyResource{gvk: aiRouteGVK, name: p.Name, spec: map[string]any{
+		"llmRequestCosts": []any{map[string]any{"metadataKey": "team_total_tokens", envoyTypeField: "TotalToken"}},
 		"parentRefs": []any{map[string]any{
 			envoyGroupField:      "gateway.networking.k8s.io",
 			envoyKindField:       "Gateway",

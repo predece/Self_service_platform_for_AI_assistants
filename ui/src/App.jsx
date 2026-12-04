@@ -138,6 +138,7 @@ export default function App() {
   const [prompt, setPrompt] = useState('Привет! Проверь работу маршрута.');
   const [chatHistory, setChatHistory] = useState([]);
   const [sending, setSending] = useState(false);
+  const [teamToken, setTeamToken] = useState('');
 
   const readyWorkloads = workloads.filter(isWorkloadReadyCurrentGen);
 
@@ -611,7 +612,7 @@ export default function App() {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          
+          ...(teamToken.trim() ? { Authorization: `Bearer ${teamToken.trim()}` } : {}),
         },
         body: JSON.stringify({
           model: selectedAlias,
@@ -1047,6 +1048,11 @@ export default function App() {
               </div>
             </div>
 
+            <label>
+              JWT команды (после включения лимитов)
+              <input type="password" autoComplete="off" value={teamToken}
+                onChange={(e) => setTeamToken(e.target.value)} />
+            </label>
             <div className="chat-window">
               {chatHistory.length === 0 && (
                 <div className="empty">Отправьте тестовый запрос...</div>

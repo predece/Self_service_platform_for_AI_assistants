@@ -22,7 +22,8 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url, options = {}) => {
     const method = options.method || 'GET';
     const body = options.body ? JSON.parse(options.body) : undefined;
-    requests.push({ url, method, body });
+    requests.push({ url, method, body, headers: options.headers });
+    if (url.startsWith("/gateway/")) return response(server.gatewayStatus ? { message: "JWT required" } : { choices: [{ message: { content: "Authorized response" } }] }, server.gatewayStatus || 200);
     if (unavailable) return response({ message: 'Service Unavailable' }, 503);
     const plural = url.includes('/aiworkloads') ? 'workloads' : 'publications';
     const name = url.split('/')[7];
@@ -194,4 +195,23 @@ it('shows primary and backup models in order without changing the public alias',
   fireEvent.click(screen.getByRole('button', { name: /Публикации/ }));
   expect(await screen.findByText('chat-main: smollm2:360m-instruct-q4_0 → chat-backup: smollm2:135m-instruct-q4_0')).toBeTruthy();
   expect(screen.getByText('team-a/chat')).toBeTruthy();
+});
+
+it('sends the team JWT only to Gateway, preserves the alias and shows auth errors', async () => {
+  server.publications = [{ metadata: { name: 'chat', namespace: 'team-a', generation: 1 }, spec: {} }];
+  render(<App />);
+  await screen.findByText('local-qwen');
+  fireEvent.click(screen.getByRole('button', { name: /Playground/ }));
+  fireEvent.change(screen.getByLabelText('JWT команды (после включения лимитов)'), { target: { value: 'team-token' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+  expect(await screen.findByText('Authorized response')).toBeTruthy();
+  const request = requests.find(r => r.url.startsWith('/gateway/'));
+  expect(request.headers.Authorization).toBe('Bearer team-token');
+  expect(request.body.model).toBe('team-a/chat');
+  expect(requests.filter(r => r.url.startsWith('/apis/')).every(r => !r.headers?.Authorization)).toBe(true);
+  expect(localStorage.length).toBe(0);
+  server.gatewayStatus = 401;
+  fireEvent.change(screen.getByPlaceholderText('Введите промпт...'), { target: { value: 'again' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Отправить' }));
+  expect(await screen.findByText(/JWT required/)).toBeTruthy();
 });

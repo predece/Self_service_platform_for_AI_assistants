@@ -1,0 +1,40 @@
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: team-identity
+  namespace: platform-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: ai-gateway
+  jwt:
+    providers:
+      - name: classroom
+        issuer: https://ai-platform.local
+        audiences: [ai-gateway]
+        localJWKS:
+          type: ValueRef
+          valueRef:
+            group: ""
+            kind: ConfigMap
+            name: team-jwks
+        extractFrom:
+          headers:
+            - name: Authorization
+              valuePrefix: "Bearer "
+        claimToHeaders:
+          - claim: team
+            header: x-ai-team
+  authorization:
+    defaultAction: Deny
+    rules:
+      - name: known-teams
+        action: Allow
+        principal:
+          jwt:
+            provider: classroom
+            claims:
+              - name: team
+                valueType: String
+                values: [team-a, team-b]
