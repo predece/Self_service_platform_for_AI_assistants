@@ -130,13 +130,20 @@ the caller's verified team determines its budget, not the namespace in the alias
 | HTTP case | Required result | Where checked |
 | --- | --- | --- |
 | Valid team-b token on either publication | 200, total_tokens=16 | `smoke-team-limits.sh` |
-| Missing/malformed token, bad signature, expired token, wrong issuer/audience | 401 | same live script |
+| Missing/malformed token, bad signature, expired token, wrong issuer | 401 | same live script |
+| Token for a different audience | 403 | same live script |
 | Valid signature but missing/unknown team, even with forged x-ai-team | 403 | same live script |
 | Unknown alias with valid team-b token | 404 | same live script and updated base instructions |
 | First team-a response | 200 with 16 tokens, may exceed budget 10 | same live script |
 | Next team-a request to either publication | 429, including forged team-b header | same live script |
 | Team-b while team-a is exhausted | 200 | same live script |
 | Team-a in the next minute window | 200 | same live script |
+
+Envoy Gateway 1.10.0 defaults to Envoy Proxy 1.40.2. Its
+[JWT filter](https://github.com/envoyproxy/envoy/blob/v1.40.2/source/extensions/filters/http/jwt_authn/filter.cc)
+explicitly maps `JwtAudienceNotAllowed` to 403, while other JWT verification
+failures return 401. The smoke script checks that exact distinction; it does not
+accept either code interchangeably. Each status assertion names its scenario.
 
 These are **live acceptance expectations, not measured HTTP results in Cloud**.
 The script waits for a new minute before the small-budget sequence and before
@@ -318,3 +325,24 @@ reproduces rejection of the oversized last-applied annotation and verifies a
 successful server-side dry-run with the full schema. The subsequent Go suite,
 ordinary/e2e lint and e2e compilation passed. No schema fields were removed to
 bypass the limit.
+
+### Follow-up: wrong-audience JWT response
+
+The user's Windows 11 / WSL 2 run installed Redis/RLS and accepted both policies.
+Both fixture routes returned the expected 16-token body after an initial retry.
+The smoke check then stopped at wrong-audience: Envoy returned 403 while the
+script incorrectly expected 401. The supplied assignment does not prescribe 401
+for audience mismatch; the pinned Envoy JWT filter explicitly returns 403.
+
+The script now requires exactly 403 for wrong-audience and prints the scenario
+name for each status check. Existing 401, team-membership 403, unknown-alias 404
+and budget 429 checks remain strict. A command-runner regression reproduced the
+original failure before the fix. After the fix, all **18 script tests** passed,
+including rejection of 200, 401 and 500 for wrong-audience; Bash syntax and
+`git diff --check` passed too. These new tests use an explicit HTTP transcript,
+not a running Gateway, and do not establish live JWT or budget enforcement.
+
+That user run stopped before budget checks, so the complete live L-1 result is
+still pending. Update the checkout and rerun `make smoke-team-limits` against
+the existing stand. No image build, key rotation, policy reinstallation or
+fixture recreation is needed for this script-only correction.

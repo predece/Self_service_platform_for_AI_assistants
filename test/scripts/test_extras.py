@@ -63,6 +63,72 @@ if sys.argv[1]=='upgrade': sys.exit(int(os.getenv('HELM_UPGRADE_EXIT','0')))
     def calls(self):
         return [json.loads(v) for v in self.log.read_text().splitlines()] if self.log.exists() else []
 
+    def prepare_team_smoke_responses(self, audience_status=403):
+        # A recorded HTTP contract for the script runner, not a Gateway emulator.
+        # Real JWTs are generated; no live auth or token-budget enforcement is claimed.
+        result = self.node('init')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.env['SMOKE_HTTP_STATUSES'] = json.dumps([
+            200, 200, 401, 401, 401, 401, 401, audience_status,
+            403, 403, 404, 200, 429, 429, 200, 200,
+        ])
+        self.stub('date', 'print(59)\n')
+        self.stub('sleep', 'pass\n')
+        self.stub('curl', r'''import base64,json,os,sys
+from pathlib import Path
+args=sys.argv[1:]
+log=Path(os.environ['CALL_LOG'])
+calls=[json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+index=sum(call['tool']=='curl' for call in calls)
+code=json.loads(os.environ['SMOKE_HTTP_STATUSES'])[index]
+token=next((arg.removeprefix('Authorization: Bearer ') for arg in args
+            if arg.startswith('Authorization: Bearer ')), '')
+claims={}
+try:
+ segment=token.split('.')[1]
+ claims=json.loads(base64.urlsafe_b64decode(segment+'='*(-len(segment)%4)))
+except (IndexError, ValueError):
+ pass
+alias=json.loads(args[args.index('-d')+1])['model']
+with log.open('a') as f:
+ f.write(json.dumps({'tool':'curl','code':code,'alias':alias,'aud':claims.get('aud')})+'\n')
+if '-w' in args:
+ print(code, end='')
+elif '-f' in args and code>=400:
+ sys.exit(22)
+else:
+ print(json.dumps({'model':'qwen2.5:0.5b','usage':{'total_tokens':16}}))
+''')
+
+    def test_team_smoke_accepts_envoy_audience_forbidden(self):
+        self.prepare_team_smoke_responses()
+        result = self.run_script('smoke-team-limits.sh')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        calls = [call for call in self.calls() if call['tool'] == 'curl']
+        self.assertEqual(len(calls), 16)
+        self.assertEqual(calls[7]['aud'], 'wrong-audience')
+        self.assertEqual(calls[7]['code'], 403)
+        self.assertIn('[wrong-audience] team-a/qwen-stub: 403', result.stdout)
+        self.assertEqual([call['code'] for call in calls[12:15]], [429, 429, 200])
+        self.assertIn('JWT, team membership, shared budgets, isolation and minute renewal passed.',
+                      result.stdout)
+
+    def test_team_smoke_rejects_other_audience_statuses(self):
+        for code in [200, 401, 500]:
+            with self.subTest(audience_status=code):
+                if self.log.exists():
+                    self.log.unlink()
+                self.prepare_team_smoke_responses(code)
+                result = self.run_script('smoke-team-limits.sh')
+                self.assertNotEqual(result.returncode, 0, result.stdout)
+                self.assertIn(
+                    f'[wrong-audience] Expected 403 for team-a/qwen-stub, got {code}',
+                    result.stderr)
+                calls = [call for call in self.calls() if call['tool'] == 'curl']
+                self.assertEqual(len(calls), 8)
+                self.assertEqual(calls[-1]['aud'], 'wrong-audience')
+                self.assertNotIn('minute renewal passed.', result.stdout)
+
     def test_enable_is_relocatable_and_uses_only_guarded_kubeconfig(self):
         result = self.run_script('enable-team-limits.sh')
         self.assertEqual(result.returncode, 0, result.stderr)
