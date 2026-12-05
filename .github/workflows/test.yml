@@ -33,7 +33,9 @@ jobs:
       - name: Running Tests
         run: |
           make test ENVTEST_K8S_VERSION=1.34.1
-          make test-scripts
+          # Script fixtures must work with a caller's not-yet-created lab config.
+          LAB_KUBECONFIG=/ambient/not-created/kubeconfig \
+            KUBECONFIG=/ambient/not-created/kubeconfig make test-scripts
           make build
           git diff --exit-code -- api config
 

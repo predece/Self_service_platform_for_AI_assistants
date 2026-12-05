@@ -26,6 +26,9 @@ class CommandTests(unittest.TestCase):
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}",
                         CALL_LOG=str(self.log), KUBECONFIG="/ambient/production",
                         TEST_CLUSTERS="", TEST_EXIT_CODE="0")
+        # Each test owns its lab override; never inherit the caller's lab path.
+        # Keep the explicit ambient KUBECONFIG above for isolation assertions.
+        self.env.pop('LAB_KUBECONFIG', None)
         self.stub("go", '''import os,sys,json
 if sys.argv[1:2]==['env']: sys.exit(0)
 with open(os.environ['CALL_LOG'],'a') as f: f.write(json.dumps({'tool':'go','args':sys.argv[1:],'config':os.getenv('KUBECONFIG')})+'\\n')
@@ -143,7 +146,11 @@ else: sys.exit(int(os.getenv('KUBECTL_EXIT','0')))
         self.assertEqual(result.stdout, str(config))
         override = self.directory / 'override'
         override.write_text('kind-ai-workload-lab')
-        self.env['LAB_KUBECONFIG'] = 'override'
+        self.env['KUBECONFIG'] = 'override'
+        result = self.run_cmd(['bash', '-c', 'source "$1" && printf "%s" "$KUBECONFIG"', 'bash', str(script)], self.directory)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, str(override))
+        self.env.update(KUBECONFIG='/ambient/production', LAB_KUBECONFIG='override')
         result = self.run_cmd(['bash', '-c', 'source "$1" && printf "%s" "$KUBECONFIG"', 'bash', str(script)], self.directory)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, str(override))

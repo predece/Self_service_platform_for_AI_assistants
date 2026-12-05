@@ -43,6 +43,12 @@ make test-e2e CERT_MANAGER_INSTALL_SKIP=true
 
 Envtest 1.34.1 is the available 1.34 test asset; 1.34.2 is not published in the setup-envtest index used here. The full lab remains pinned to 1.34.2. Without the override, `make test` derives its envtest version from `go.mod`. Envtest validates API/reconciliation, not rollout, garbage collection, Gateway traffic or token metrics.
 
+`make test-scripts` uses temporary kubeconfigs and command doubles; it needs no
+running cluster or existing lab kubeconfig. Exported `LAB_KUBECONFIG` and
+`KUBECONFIG` values from your terminal do not select a cluster for these tests.
+CI runs the suite with nonexistent caller kubeconfig paths to check this isolation.
+The live `lab-env.sh` guard still requires the expected lab context.
+
 `make test-e2e` creates a fresh cluster and a private kubeconfig under `.build/e2e.*`, exports it to every test subprocess, and removes that cluster and directory on success or failure. A pre-existing `KIND_CLUSTER` is preserved: the runner chooses a unique suffixed name instead. The ambient kubeconfig/context is never used. `KIND_IMAGE` and `KIND_CLUSTER` can be overridden. Test failure remains nonzero after cleanup. Direct `go test -tags=e2e` is rejected unless launched by the isolation wrapper. `make setup-test-e2e` checks creation/context/cleanup without running Go tests; `cleanup-test-e2e` no longer deletes an arbitrary named cluster.
 
 ### Lab kubeconfig and UI
