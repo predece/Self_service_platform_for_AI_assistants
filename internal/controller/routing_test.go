@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	aiv1alpha1 "github.com/alex/ai-self-service/api/v1alpha1"
+	"github.com/alex/ai-self-service/internal/envoy"
 	"github.com/alex/ai-self-service/internal/platform"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -50,10 +51,10 @@ var _ = Describe("R-1 routing", func() {
 	var r *AIPublicationReconciler
 	var key client.ObjectKey
 	BeforeEach(func() {
-		p = &aiv1alpha1.AIPublication{ObjectMeta: metav1.ObjectMeta{GenerateName: "routing-", Namespace: routingNamespace}, Spec: aiv1alpha1.PublicationSpec{Backends: failoverBackends()}}
+		p = &aiv1alpha1.AIPublication{GenerateName: "routing-", Namespace: routingNamespace, Spec: aiv1alpha1.PublicationSpec{Backends: failoverBackends()}}
 		Expect(k8sClient.Create(ctx, p)).To(Succeed())
 		key = client.ObjectKeyFromObject(p)
-		r = &AIPublicationReconciler{Client: k8sClient, APIReader: k8sClient, Scheme: k8sClient.Scheme()}
+		r = &AIPublicationReconciler{Gateway: envoy.DefaultConfig(), Client: k8sClient, APIReader: k8sClient, Scheme: k8sClient.Scheme()}
 	})
 	AfterEach(func() {
 		for _, gvk := range []schema.GroupVersionKind{backendGVK, aiBackendGVK, aiRouteGVK, trafficPolicyGVK} {
@@ -76,8 +77,8 @@ var _ = Describe("R-1 routing", func() {
 	It("supports a 63-character publication name including its suffixed backup children", func() {
 		Expect(k8sClient.Delete(ctx, p)).To(Succeed())
 		p = &aiv1alpha1.AIPublication{
-			ObjectMeta: metav1.ObjectMeta{Name: strings.Repeat("r", 63), Namespace: routingNamespace},
-			Spec:       aiv1alpha1.PublicationSpec{Backends: failoverBackends()},
+			Name: strings.Repeat("r", 63), Namespace: routingNamespace,
+			Spec: aiv1alpha1.PublicationSpec{Backends: failoverBackends()},
 		}
 		Expect(k8sClient.Create(ctx, p)).To(Succeed())
 		key = client.ObjectKeyFromObject(p)
@@ -88,9 +89,9 @@ var _ = Describe("R-1 routing", func() {
 	})
 	It("creates priorities, DNS, ServicePorts, per-backend models and the specified retry/health policy", func() {
 		reconcile()
-		for _, res := range publicationResources(p) {
-			obj := envoyObject(res.gvk)
-			Expect(k8sClient.Get(ctx, client.ObjectKey{Name: res.name, Namespace: p.Namespace}, obj)).To(Succeed())
+		for _, res := range publicationFixtures(p) {
+			obj := envoyObject(res.GroupVersionKind())
+			Expect(k8sClient.Get(ctx, client.ObjectKey{Name: res.GetName(), Namespace: p.Namespace}, obj)).To(Succeed())
 			Expect(metav1.GetControllerOf(obj).UID).To(Equal(p.UID))
 		}
 		b := envoyObject(backendGVK)
@@ -102,8 +103,8 @@ var _ = Describe("R-1 routing", func() {
 		rules, _, _ := unstructured.NestedSlice(route.Object, "spec", "rules")
 		rule := rules[0].(map[string]any)
 		Expect(rule["backendRefs"]).To(Equal([]any{
-			map[string]any{publicationNameField: p.Name, "modelNameOverride": p.Spec.Backends[0].ModelName, "weight": int64(1), "priority": int64(0)},
-			map[string]any{publicationNameField: p.Name + ".backup", "modelNameOverride": p.Spec.Backends[1].ModelName, "weight": int64(1), "priority": int64(1)},
+			map[string]any{fieldName: p.Name, "modelNameOverride": p.Spec.Backends[0].ModelName, "weight": int64(1), "priority": int64(0)},
+			map[string]any{fieldName: p.Name + ".backup", "modelNameOverride": p.Spec.Backends[1].ModelName, "weight": int64(1), "priority": int64(1)},
 		}))
 		Expect(rule["matches"].([]any)[0].(map[string]any)["headers"].([]any)[0].(map[string]any)["value"]).To(Equal("default/" + p.Name))
 		policy := envoyObject(trafficPolicyGVK)
@@ -116,19 +117,19 @@ var _ = Describe("R-1 routing", func() {
 		Expect(apimeta.FindStatusCondition(p.Status.Conditions, "Configured").ObservedGeneration).To(Equal(p.Generation))
 		// Read back the real API defaults and ensure a second reconcile makes no writes.
 		versions := map[string]string{}
-		for _, res := range publicationResources(p) {
-			obj := envoyObject(res.gvk)
-			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: res.name}, obj)).To(Succeed())
-			versions[res.gvk.Kind+res.name] = obj.GetResourceVersion()
+		for _, res := range publicationFixtures(p) {
+			obj := envoyObject(res.GroupVersionKind())
+			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: res.GetName()}, obj)).To(Succeed())
+			versions[res.GetKind()+res.GetName()] = obj.GetResourceVersion()
 		}
 		rv := p.ResourceVersion
 		reconcile()
 		Expect(k8sClient.Get(ctx, key, p)).To(Succeed())
 		Expect(p.ResourceVersion).To(Equal(rv))
-		for _, res := range publicationResources(p) {
-			obj := envoyObject(res.gvk)
-			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: res.name}, obj)).To(Succeed())
-			Expect(obj.GetResourceVersion()).To(Equal(versions[res.gvk.Kind+res.name]))
+		for _, res := range publicationFixtures(p) {
+			obj := envoyObject(res.GroupVersionKind())
+			Expect(k8sClient.Get(ctx, client.ObjectKey{Namespace: p.Namespace, Name: res.GetName()}, obj)).To(Succeed())
+			Expect(obj.GetResourceVersion()).To(Equal(versions[res.GetKind()+res.GetName()]))
 		}
 	})
 	It("updates both ordered backends, removes obsolete owned resources and returns to the legacy single Service", func() {
@@ -155,12 +156,9 @@ var _ = Describe("R-1 routing", func() {
 		Expect(endpoints[0].(map[string]any)["fqdn"].(map[string]any)["hostname"]).To(Equal(p.Name + ".default.svc.cluster.local"))
 	})
 	DescribeTable("refuses policy adoption and reports Configured=False", func(owner string) {
-		resources := publicationResources(p)
-		res := resources[len(resources)-1]
-		obj := envoyObject(trafficPolicyGVK)
-		obj.SetName(p.Name)
-		obj.SetNamespace(p.Namespace)
-		Expect(unstructured.SetNestedMap(obj.Object, res.spec, "spec")).To(Succeed())
+		resources := publicationFixtures(p)
+		obj := resources[len(resources)-1]
+		Expect(obj.GroupVersionKind()).To(Equal(trafficPolicyGVK))
 		if owner != "none" {
 			Expect(controllerutil.SetControllerReference(p, obj, r.Scheme)).To(Succeed())
 			refs := obj.GetOwnerReferences()
@@ -215,7 +213,7 @@ var _ = Describe("R-1 routing", func() {
 
 var _ = Describe("Publication API limits", func() {
 	DescribeTable("validates name length", func(length int, valid bool) {
-		p := &aiv1alpha1.AIPublication{ObjectMeta: metav1.ObjectMeta{Name: strings.Repeat("a", length), Namespace: routingNamespace}}
+		p := &aiv1alpha1.AIPublication{Name: strings.Repeat("a", length), Namespace: routingNamespace}
 		err := k8sClient.Create(ctx, p, client.DryRunAll)
 		if valid {
 			Expect(err).NotTo(HaveOccurred())
@@ -224,7 +222,7 @@ var _ = Describe("Publication API limits", func() {
 		}
 	}, Entry("63 characters", 63, true), Entry("64 characters", 64, false))
 	DescribeTable("validates ordered backends without dropping fields", func(backends []aiv1alpha1.PublicationBackend, valid bool) {
-		p := &aiv1alpha1.AIPublication{ObjectMeta: metav1.ObjectMeta{Name: "schema-routing", Namespace: routingNamespace}, Spec: aiv1alpha1.PublicationSpec{Backends: backends}}
+		p := &aiv1alpha1.AIPublication{Name: "schema-routing", Namespace: routingNamespace, Spec: aiv1alpha1.PublicationSpec{Backends: backends}}
 		err := k8sClient.Create(ctx, p, client.DryRunAll)
 		if valid {
 			Expect(err).NotTo(HaveOccurred())

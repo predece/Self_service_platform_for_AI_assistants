@@ -6,6 +6,7 @@ import (
 	"time"
 
 	aiv1alpha1 "github.com/alex/ai-self-service/api/v1alpha1"
+	"github.com/alex/ai-self-service/internal/envoy"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
@@ -35,13 +36,13 @@ var _ = Describe("Manager permissions and watches", func() {
 		user, err := testEnv.AddUser(envtest.User{Name: managerTestUser}, cfg)
 		Expect(err).NotTo(HaveOccurred())
 		binding := &rbacv1.ClusterRoleBinding{
-			ObjectMeta: metav1.ObjectMeta{Name: role.Name},
-			RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: role.Name},
-			Subjects:   []rbacv1.Subject{{Kind: "User", Name: managerTestUser}},
+			Name:     role.Name,
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: role.Name},
+			Subjects: []rbacv1.Subject{{Kind: "User", Name: managerTestUser}},
 		}
 		Expect(k8sClient.Create(ctx, binding)).To(Succeed())
 		DeferCleanup(func() { Expect(k8sClient.Delete(ctx, binding)).To(Succeed()) })
-		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "manager-watch-"}}
+		ns := &corev1.Namespace{GenerateName: "manager-watch-"}
 		Expect(k8sClient.Create(ctx, ns)).To(Succeed())
 		DeferCleanup(func() { Expect(k8sClient.Delete(ctx, ns)).To(Succeed()) })
 		manager, err := ctrl.NewManager(user.Config(), ctrl.Options{
@@ -49,7 +50,7 @@ var _ = Describe("Manager permissions and watches", func() {
 		})
 		Expect(err).NotTo(HaveOccurred())
 		Expect((&AIWorkloadReconciler{Client: manager.GetClient(), APIReader: manager.GetAPIReader(), Scheme: manager.GetScheme(), ModelImage: "ollama-classroom:dev"}).SetupWithManager(manager)).To(Succeed())
-		Expect((&AIPublicationReconciler{Client: manager.GetClient(), APIReader: manager.GetAPIReader(), Scheme: manager.GetScheme()}).SetupWithManager(manager)).To(Succeed())
+		Expect((&AIPublicationReconciler{Gateway: envoy.DefaultConfig(), Client: manager.GetClient(), APIReader: manager.GetAPIReader(), Scheme: manager.GetScheme()}).SetupWithManager(manager)).To(Succeed())
 		managerCtx, stop := context.WithCancel(ctx)
 		stopped := make(chan error, 1)
 		go func() { defer GinkgoRecover(); stopped <- manager.Start(managerCtx) }()
@@ -63,7 +64,7 @@ var _ = Describe("Manager permissions and watches", func() {
 			g.Expect(k8sClient.Get(ctx, key, w)).To(Succeed())
 			g.Expect(apimeta.FindStatusCondition(w.Status.Conditions, "Ready")).NotTo(BeNil())
 		}, 20*time.Second).Should(Succeed())
-		publication := &aiv1alpha1.AIPublication{ObjectMeta: metav1.ObjectMeta{Name: w.Name, Namespace: w.Namespace}}
+		publication := &aiv1alpha1.AIPublication{Name: w.Name, Namespace: w.Namespace}
 		Expect(k8sClient.Create(ctx, publication)).To(Succeed())
 		route := envoyObject(aiRouteGVK)
 		Eventually(func(g Gomega) {

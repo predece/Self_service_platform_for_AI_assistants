@@ -8,6 +8,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/apiutil"
@@ -42,9 +43,7 @@ func reconcileOwned(ctx context.Context, c client.Client, reader client.Reader,
 		if !obj.GetDeletionTimestamp().IsZero() {
 			return fmt.Errorf("%T %s is being deleted", obj, key)
 		}
-		ref := metav1.GetControllerOf(obj)
-		if ref == nil || ref.UID != owner.GetUID() || ref.Name != owner.GetName() ||
-			ref.Kind != ownerGVK.Kind || ref.APIVersion != ownerGVK.GroupVersion().String() {
+		if !ownedBy(obj, owner, ownerGVK) {
 			return fmt.Errorf("refusing to adopt %T %s: not controlled by %s UID %s", obj, key, ownerGVK.Kind, owner.GetUID())
 		}
 		before := obj.DeepCopyObject()
@@ -72,9 +71,7 @@ func deleteOwned(ctx context.Context, c client.Client, reader client.Reader,
 		if err := reader.Get(ctx, client.ObjectKeyFromObject(obj), obj); err != nil {
 			return client.IgnoreNotFound(err)
 		}
-		ref := metav1.GetControllerOf(obj)
-		if ref == nil || ref.UID != owner.GetUID() || ref.Name != owner.GetName() ||
-			ref.Kind != ownerGVK.Kind || ref.APIVersion != ownerGVK.GroupVersion().String() {
+		if !ownedBy(obj, owner, ownerGVK) {
 			return nil
 		}
 		if !obj.GetDeletionTimestamp().IsZero() {
@@ -83,4 +80,10 @@ func deleteOwned(ctx context.Context, c client.Client, reader client.Reader,
 		uid, version := obj.GetUID(), obj.GetResourceVersion()
 		return client.IgnoreNotFound(c.Delete(ctx, obj, client.Preconditions{UID: &uid, ResourceVersion: &version}))
 	})
+}
+
+func ownedBy(obj, owner client.Object, gvk schema.GroupVersionKind) bool {
+	ref := metav1.GetControllerOf(obj)
+	return ref != nil && ref.UID == owner.GetUID() && ref.Name == owner.GetName() &&
+		ref.Kind == gvk.Kind && ref.APIVersion == gvk.GroupVersion().String()
 }

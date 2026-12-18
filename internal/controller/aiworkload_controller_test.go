@@ -36,8 +36,8 @@ const (
 
 func testWorkload(namespace string) *aiv1alpha1.AIWorkload {
 	return &aiv1alpha1.AIWorkload{
-		TypeMeta:   metav1.TypeMeta{APIVersion: aiv1alpha1.GroupVersion.String(), Kind: "AIWorkload"},
-		ObjectMeta: metav1.ObjectMeta{Name: "local-qwen", Namespace: namespace},
+		APIVersion: aiv1alpha1.GroupVersion.String(), Kind: "AIWorkload",
+		Name: "local-qwen", Namespace: namespace,
 		Spec: aiv1alpha1.AIWorkloadSpec{
 			ModelName: "qwen2.5:0.5b", Replicas: 1,
 			Resources: corev1.ResourceRequirements{
@@ -89,7 +89,7 @@ var _ = Describe("AIWorkload with a real API server", func() {
 
 	BeforeEach(func() {
 		testCtx = context.Background()
-		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{GenerateName: "workload-test-"}}
+		ns := &corev1.Namespace{GenerateName: "workload-test-"}
 		Expect(k8sClient.Create(testCtx, ns)).To(Succeed())
 		w = testWorkload(ns.Name)
 		key = client.ObjectKeyFromObject(w)
@@ -199,7 +199,7 @@ var _ = Describe("AIWorkload with a real API server", func() {
 		Expect(k8sClient.Get(testCtx, key, w)).To(Succeed())
 		Expect(meta.FindStatusCondition(w.Status.Conditions, "Ready").Reason).To(Equal("ReconcileError"))
 		Expect(k8sClient.Delete(testCtx, d)).To(Succeed())
-		s := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: w.Name, Namespace: w.Namespace},
+		s := &corev1.Service{Name: w.Name, Namespace: w.Namespace,
 			Spec: corev1.ServiceSpec{Ports: []corev1.ServicePort{{Port: 80}}}}
 		Expect(k8sClient.Create(testCtx, s)).To(Succeed())
 		beforeService := s.DeepCopy()
@@ -252,12 +252,16 @@ var _ = Describe("AIWorkload with a real API server", func() {
 		w.Spec.Replicas = 0
 		Expect(k8sClient.Update(testCtx, w)).To(Succeed())
 		condition := metav1.Condition{Type: "Ready", Status: metav1.ConditionTrue, Reason: "RolloutComplete", Message: "Complete"}
-		Expect(patchWorkloadCondition(testCtx, k8sClient, k8sClient, old, condition)).To(Succeed())
+		result, err := patchCondition(testCtx, k8sClient, k8sClient, old, condition)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(result.RequeueAfter).To(BeNumerically(">", 0))
 		Expect(k8sClient.Get(testCtx, key, w)).To(Succeed())
 		Expect(meta.FindStatusCondition(w.Status.Conditions, "Ready")).To(BeNil())
 		conflictClient := &conflictStatusClient{Client: k8sClient}
 		condition = workloadReady(0, nil, nil)
-		Expect(patchWorkloadCondition(testCtx, conflictClient, k8sClient, w, condition)).To(Succeed())
+		result, err = patchCondition(testCtx, conflictClient, k8sClient, w, condition)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(result).To(BeZero())
 		Expect(conflictClient.injected).To(BeTrue())
 		Expect(k8sClient.Get(testCtx, key, w)).To(Succeed())
 		Expect(meta.FindStatusCondition(w.Status.Conditions, "Other")).NotTo(BeNil())

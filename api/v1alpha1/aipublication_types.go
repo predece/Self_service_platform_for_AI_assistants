@@ -8,7 +8,8 @@ import (
 // PublicationSpec describes the desired publication.
 type PublicationSpec struct {
 	// ModelName is the internal Ollama model.
-	// If omitted, the controller will use qwen2.5:0.5b.
+	// The API server defaults the single-model route. Explicit backends take precedence.
+	// +kubebuilder:default="qwen2.5:0.5b"
 	// +kubebuilder:validation:Enum=qwen2.5:0.5b;smollm2:360m-instruct-q4_0;smollm2:135m-instruct-q4_0
 	// +optional
 	ModelName string `json:"modelName,omitempty"`
@@ -51,6 +52,7 @@ type AIPublication struct {
 	metav1.ObjectMeta `json:"metadata,omitempty"`
 
 	// +optional
+	// +kubebuilder:default:={}
 	Spec PublicationSpec `json:"spec,omitempty"`
 
 	// +optional
@@ -63,6 +65,11 @@ type AIPublicationList struct {
 	metav1.ListMeta `json:"metadata,omitempty"`
 
 	Items []AIPublication `json:"items"`
+}
+
+// StatusConditions exposes the conditions managed by the reconciler.
+func (obj *AIPublication) StatusConditions() *[]metav1.Condition {
+	return &obj.Status.Conditions
 }
 
 func init() {
