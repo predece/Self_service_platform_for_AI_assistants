@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -42,7 +41,7 @@ type AIWorkloadReconciler struct {
 // Reconcile applies resources before computing readiness.
 func (r *AIWorkloadReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	w := &aiv1alpha1.AIWorkload{}
-	if err := r.APIReader.Get(ctx, req.NamespacedName, w); err != nil {
+	if err := r.Get(ctx, req.NamespacedName, w); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	if !w.DeletionTimestamp.IsZero() {
@@ -53,13 +52,12 @@ func (r *AIWorkloadReconciler) Reconcile(ctx context.Context, req ctrl.Request) 
 		applyErr = r.ensureService(ctx, w)
 	}
 	condition := workloadReady(w.Spec.Replicas, d, applyErr)
-	statusErr := patchWorkloadCondition(ctx, r.Client, r.APIReader, w, condition)
-	// Watches handle changes immediately; this also retries after stale status skips.
-	return ctrl.Result{RequeueAfter: 10 * time.Second}, errors.Join(applyErr, statusErr)
+	result, statusErr := patchCondition(ctx, r.Client, r.APIReader, w, condition)
+	return result, errors.Join(applyErr, statusErr)
 }
 
 func (r *AIWorkloadReconciler) ensureDeployment(ctx context.Context, w *aiv1alpha1.AIWorkload) (*appsv1.Deployment, error) {
-	d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: w.Name, Namespace: w.Namespace}}
+	d := &appsv1.Deployment{Name: w.Name, Namespace: w.Namespace}
 	err := reconcileOwned(ctx, r.Client, r.APIReader, r.Scheme, w, d, func() error {
 		if r.ModelImage == "" {
 			return fmt.Errorf("model image must not be empty")
@@ -86,9 +84,9 @@ func (r *AIWorkloadReconciler) ensureDeployment(ctx context.Context, w *aiv1alph
 		c.Resources = *w.Spec.Resources.DeepCopy()
 		c.Ports = []corev1.ContainerPort{{Name: httpPortName, ContainerPort: 11434, Protocol: corev1.ProtocolTCP}}
 		c.ReadinessProbe = &corev1.Probe{
-			ProbeHandler: corev1.ProbeHandler{Exec: &corev1.ExecAction{Command: []string{
+			Exec: &corev1.ExecAction{Command: []string{
 				"env", "OLLAMA_HOST=127.0.0.1:11434", "ollama", "show", w.Spec.ModelName,
-			}}},
+			}},
 			TimeoutSeconds: 5, PeriodSeconds: 5, SuccessThreshold: 1, FailureThreshold: 3,
 		}
 		return nil
@@ -97,7 +95,7 @@ func (r *AIWorkloadReconciler) ensureDeployment(ctx context.Context, w *aiv1alph
 }
 
 func (r *AIWorkloadReconciler) ensureService(ctx context.Context, w *aiv1alpha1.AIWorkload) error {
-	s := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: w.Name, Namespace: w.Namespace}}
+	s := &corev1.Service{Name: w.Name, Namespace: w.Namespace}
 	return reconcileOwned(ctx, r.Client, r.APIReader, r.Scheme, w, s, func() error {
 		// Preserve allocated ClusterIP(s), IP families, and other API defaults.
 		s.Spec.Type = corev1.ServiceTypeClusterIP

@@ -52,6 +52,11 @@ type AIWorkloadList struct {
 	Items           []AIWorkload `json:"items"`
 }
 
+// StatusConditions exposes the conditions managed by the reconciler.
+func (obj *AIWorkload) StatusConditions() *[]metav1.Condition {
+	return &obj.Status.Conditions
+}
+
 func init() {
 	SchemeBuilder.Register(func(s *runtime.Scheme) error {
 		s.AddKnownTypes(SchemeGroupVersion, &AIWorkload{}, &AIWorkloadList{})

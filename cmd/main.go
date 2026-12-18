@@ -37,6 +37,9 @@ import (
 
 	aiv1alpha1 "github.com/alex/ai-self-service/api/v1alpha1"
 	"github.com/alex/ai-self-service/internal/controller"
+	"github.com/alex/ai-self-service/internal/envoy"
+	ai "github.com/envoyproxy/ai-gateway/api/v1beta1"
+	eg "github.com/envoyproxy/gateway/api/v1alpha1"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -55,12 +58,18 @@ func init() {
 	utilruntime.Must(clientgoscheme.AddToScheme(scheme))
 
 	utilruntime.Must(aiv1alpha1.AddToScheme(scheme))
+	utilruntime.Must(eg.AddToScheme(scheme))
+	utilruntime.Must(ai.AddToScheme(scheme))
 	// +kubebuilder:scaffold:scheme
 }
 
 // nolint:gocyclo
 func main() {
 	var controllerMode, modelImage string
+	gateway := envoy.DefaultConfig()
+	flag.StringVar(&gateway.GatewayName, "gateway-name", gateway.GatewayName, "Gateway name")
+	flag.StringVar(&gateway.GatewayNamespace, "gateway-namespace", gateway.GatewayNamespace, "Gateway namespace")
+	flag.StringVar(&gateway.ClusterDomain, "cluster-domain", gateway.ClusterDomain, "Kubernetes DNS suffix, without svc.")
 	flag.StringVar(&controllerMode, "controller", modeAll, "Controllers to run: all, workload, publication")
 	flag.StringVar(&modelImage, "model-image", "ollama-classroom:dev", "Ollama image including model files")
 	var metricsAddr string
@@ -100,6 +109,11 @@ func main() {
 	ctrl.SetLogger(zap.New(zap.UseFlagOptions(&opts)))
 	if controllerMode != modeAll && controllerMode != modeWorkload && controllerMode != modePublication {
 		setupLog.Error(nil, "Invalid controller mode", "mode", controllerMode)
+		os.Exit(2)
+	}
+	if controllerMode != modeWorkload &&
+		(gateway.GatewayName == "" || gateway.GatewayNamespace == "" || gateway.ClusterDomain == "") {
+		setupLog.Error(nil, "Gateway name, namespace and cluster domain must be set")
 		os.Exit(2)
 	}
 	if modelImage == "" {
@@ -201,6 +215,7 @@ func main() {
 
 	if controllerMode == modeAll || controllerMode == modePublication {
 		if err := (&controller.AIPublicationReconciler{
+			Gateway:   gateway,
 			Client:    mgr.GetClient(),
 			APIReader: mgr.GetAPIReader(),
 			Scheme:    mgr.GetScheme(),

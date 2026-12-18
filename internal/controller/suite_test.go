@@ -22,6 +22,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	ai "github.com/envoyproxy/ai-gateway/api/v1beta1"
+	eg "github.com/envoyproxy/gateway/api/v1alpha1"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
@@ -62,6 +65,8 @@ var _ = BeforeSuite(func() {
 	err = aiv1alpha1.AddToScheme(scheme.Scheme)
 	Expect(err).NotTo(HaveOccurred())
 
+	Expect(eg.AddToScheme(scheme.Scheme)).To(Succeed())
+	Expect(ai.AddToScheme(scheme.Scheme)).To(Succeed())
 	// +kubebuilder:scaffold:scheme
 
 	By("bootstrapping test environment")

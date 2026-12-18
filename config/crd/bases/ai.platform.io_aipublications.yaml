@@ -42,6 +42,7 @@ spec:
           metadata:
             type: object
           spec:
+            default: {}
             description: PublicationSpec describes the desired publication.
             properties:
               backends:
@@ -74,9 +75,10 @@ spec:
                 - message: backends must reference different Services
                   rule: self.size() < 2 || self[0].serviceName != self[1].serviceName
               modelName:
+                default: qwen2.5:0.5b
                 description: |-
                   ModelName is the internal Ollama model.
-                  If omitted, the controller will use qwen2.5:0.5b.
+                  The API server defaults the single-model route. Explicit backends take precedence.
                 enum:
                 - qwen2.5:0.5b
                 - smollm2:360m-instruct-q4_0

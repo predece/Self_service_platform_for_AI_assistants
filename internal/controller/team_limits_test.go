@@ -8,7 +8,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -36,20 +35,16 @@ var _ = Describe("L-1 token budgets", func() {
 	})
 	It("persists TotalToken metadata on single and failover routes", func() {
 		for _, backends := range [][]aiv1alpha1.PublicationBackend{nil, failoverBackends()} {
-			p := &aiv1alpha1.AIPublication{ObjectMeta: metav1.ObjectMeta{Name: "cost-route", Namespace: routingNamespace}, Spec: aiv1alpha1.PublicationSpec{Backends: backends}}
-			for _, res := range publicationResources(p) {
-				if res.gvk != aiRouteGVK {
+			p := &aiv1alpha1.AIPublication{Name: "cost-route", Namespace: routingNamespace, Spec: aiv1alpha1.PublicationSpec{ModelName: routingDefaultModel, Backends: backends}}
+			for _, obj := range publicationFixtures(p) {
+				if obj.GroupVersionKind() != aiRouteGVK {
 					continue
 				}
-				obj := envoyObject(res.gvk)
-				obj.SetName(p.Name)
-				obj.SetNamespace(p.Namespace)
-				Expect(unstructured.SetNestedMap(obj.Object, res.spec, "spec")).To(Succeed())
 				Expect(k8sClient.Create(ctx, obj, client.DryRunAll)).To(Succeed())
 				costs, found, err := unstructured.NestedSlice(obj.Object, "spec", "llmRequestCosts")
 				Expect(err).NotTo(HaveOccurred())
 				Expect(found).To(BeTrue())
-				Expect(costs).To(Equal([]any{map[string]any{"metadataKey": "team_total_tokens", envoyTypeField: "TotalToken"}}))
+				Expect(costs).To(Equal([]any{map[string]any{"metadataKey": "team_total_tokens", "type": "TotalToken"}}))
 			}
 		}
 	})
@@ -60,7 +55,7 @@ var _ = Describe("L-1 token budgets", func() {
 		Expect(yaml.Unmarshal(data, obj)).To(Succeed())
 		Expect(obj.GetNamespace()).To(Equal("platform-system"))
 		targets, _, _ := unstructured.NestedSlice(obj.Object, "spec", "targetRefs")
-		Expect(targets).To(Equal([]any{map[string]any{envoyGroupField: "gateway.networking.k8s.io", envoyKindField: "Gateway", publicationNameField: "ai-gateway"}}))
+		Expect(targets).To(Equal([]any{map[string]any{"group": "gateway.networking.k8s.io", "kind": "Gateway", fieldName: "ai-gateway"}}))
 		obj.SetNamespace(routingNamespace) // API schema dry-run; does not claim policy acceptance by Envoy.
 		return obj
 	}
@@ -75,9 +70,9 @@ var _ = Describe("L-1 token budgets", func() {
 			Expect(rule["limit"]).To(Equal(map[string]any{"requests": []int64{10, 1000}[i], "unit": "Minute"}))
 			selector := rule["clientSelectors"].([]any)[0].(map[string]any)
 			header := selector["headers"].([]any)[0].(map[string]any)
-			Expect(header[publicationNameField]).To(Equal("x-ai-team"))
+			Expect(header[fieldName]).To(Equal("x-ai-team"))
 			Expect(header["value"]).To(Equal(team))
-			Expect(header[envoyTypeField]).To(Equal("Exact"))
+			Expect(header["type"]).To(Equal("Exact"))
 			Expect(rule["cost"]).To(Equal(map[string]any{
 				"request":  map[string]any{"from": "Number", "number": int64(0)},
 				"response": map[string]any{"from": "Metadata", "metadata": map[string]any{"namespace": "io.envoy.ai_gateway", "key": "team_total_tokens"}},
@@ -100,13 +95,13 @@ var _ = Describe("L-1 token budgets", func() {
 		Expect(provider["issuer"]).To(Equal(identity["issuer"]))
 		Expect(provider["audiences"]).To(Equal([]any{identity["audience"]}))
 		Expect(provider["claimToHeaders"]).To(Equal([]any{map[string]any{"claim": "team", "header": "x-ai-team"}}))
-		Expect(provider["extractFrom"]).To(Equal(map[string]any{"headers": []any{map[string]any{publicationNameField: "Authorization", "valuePrefix": "Bearer "}}}))
+		Expect(provider["extractFrom"]).To(Equal(map[string]any{"headers": []any{map[string]any{fieldName: "Authorization", "valuePrefix": "Bearer "}}}))
 		action, _, _ := unstructured.NestedString(obj.Object, "spec", "authorization", "defaultAction")
 		Expect(action).To(Equal("Deny"))
 		rules, _, _ := unstructured.NestedSlice(obj.Object, "spec", "authorization", "rules")
 		jwt := rules[0].(map[string]any)["principal"].(map[string]any)["jwt"].(map[string]any)
-		Expect(jwt["provider"]).To(Equal(provider[publicationNameField]))
-		Expect(jwt["claims"]).To(Equal([]any{map[string]any{publicationNameField: "team", "valueType": "String", "values": []any{"team-a", "team-b"}}}))
+		Expect(jwt["provider"]).To(Equal(provider[fieldName]))
+		Expect(jwt["claims"]).To(Equal([]any{map[string]any{fieldName: "team", "valueType": "String", "values": []any{"team-a", "team-b"}}}))
 		optional, _, _ := unstructured.NestedBool(obj.Object, "spec", "jwt", "optional")
 		Expect(optional).To(BeFalse())
 		failOpen, _, _ := unstructured.NestedBool(obj.Object, "spec", "jwt", "failOpen")

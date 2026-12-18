@@ -36,9 +36,10 @@ done
 # Authentication must succeed so this verifies alias routing, not JWT rejection.
 expect_code unknown-alias 404 "$token_b" team-a/unknown-alias
 next_window() {
-  local remaining=$((61 - $(date +%s) % 60))
+  # Leave a five-second margin after the RLS minute boundary.
+  local remaining=$((65 - $(date +%s) % 60))
   echo "Waiting ${remaining}s for a fresh minute budget..." >&2
-  while (( remaining > 0 )); do sleep 1; remaining=$((remaining - 1)); done
+  sleep "$remaining"
 }
 next_window
 # A forged team header must be overwritten by the verified team-a claim.
@@ -46,7 +47,7 @@ TEAM_TOKEN="$token_a" ask_gateway team-a/qwen-stub -f -H 'x-ai-team: team-b' \
   | jq -e '.usage.total_tokens == 16'
 # Allow the completed response's cost to reach Redis; do not send extra
 # successful requests here, which could hide request-count (instead of token) limits.
-sleep 1
+sleep 2
 expect_code exhausted-budget 429 "$token_a" team-a/qwen-stub
 expect_code shared-budget 429 "$token_a" team-a/limit-qwen -H 'x-ai-team: team-b'
 expect_code independent-team 200 "$token_b" team-a/limit-qwen

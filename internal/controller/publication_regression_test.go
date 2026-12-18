@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	aiv1alpha1 "github.com/alex/ai-self-service/api/v1alpha1"
+	"github.com/alex/ai-self-service/internal/envoy"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	apimeta "k8s.io/apimachinery/pkg/api/meta"
@@ -74,11 +75,11 @@ var _ = Describe("Publication regression", func() {
 	var c *publicationRaceClient
 	var key client.ObjectKey
 	BeforeEach(func() {
-		p = &aiv1alpha1.AIPublication{ObjectMeta: metav1.ObjectMeta{Name: "publication-regression", Namespace: "default"}}
+		p = &aiv1alpha1.AIPublication{Name: "publication-regression", Namespace: "default"}
 		Expect(k8sClient.Create(ctx, p)).To(Succeed())
 		key = client.ObjectKeyFromObject(p)
 		c = &publicationRaceClient{Client: k8sClient}
-		r = &AIPublicationReconciler{Client: c, APIReader: k8sClient, Scheme: k8sClient.Scheme()}
+		r = &AIPublicationReconciler{Gateway: envoy.DefaultConfig(), Client: c, APIReader: k8sClient, Scheme: k8sClient.Scheme()}
 	})
 	AfterEach(func() {
 		for _, gvk := range []schema.GroupVersionKind{backendGVK, aiBackendGVK, aiRouteGVK} {
@@ -111,7 +112,7 @@ var _ = Describe("Publication regression", func() {
 				Expect(k8sClient.Update(ctx, latest)).To(Succeed())
 			case "uid":
 				Expect(k8sClient.Delete(ctx, latest)).To(Succeed())
-				replacement := &aiv1alpha1.AIPublication{ObjectMeta: metav1.ObjectMeta{Name: key.Name, Namespace: key.Namespace}}
+				replacement := &aiv1alpha1.AIPublication{Name: key.Name, Namespace: key.Namespace}
 				Expect(k8sClient.Create(ctx, replacement)).To(Succeed())
 				Expect(replacement.UID).NotTo(Equal(p.UID))
 			case "deletion":
@@ -134,17 +135,17 @@ var _ = Describe("Publication regression", func() {
 	}, Entry("new generation", "generation"), Entry("replacement UID", "uid"), Entry("deletion timestamp", "deletion"))
 
 	It("retains the publication schema, backend references and model alias contract", func() {
-		invalid := &aiv1alpha1.AIPublication{ObjectMeta: metav1.ObjectMeta{Name: "invalid.name", Namespace: p.Namespace}}
+		invalid := &aiv1alpha1.AIPublication{Name: "invalid.name", Namespace: p.Namespace}
 		Expect(k8sClient.Create(ctx, invalid, client.DryRunAll)).NotTo(Succeed())
 		reconcile(r, key)
 		aiBackend := envoyObject(aiBackendGVK)
 		Expect(k8sClient.Get(ctx, key, aiBackend)).To(Succeed())
-		schemaName, _, err := unstructured.NestedString(aiBackend.Object, "spec", "schema", "name")
+		schemaName, _, err := unstructured.NestedString(aiBackend.Object, "spec", "schema", fieldName)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(schemaName).To(Equal("OpenAI"))
 		ref, _, err := unstructured.NestedMap(aiBackend.Object, "spec", "backendRef")
 		Expect(err).NotTo(HaveOccurred())
-		Expect(ref).To(Equal(map[string]any{"name": p.Name, "kind": "Backend", "group": backendGVK.Group}))
+		Expect(ref).To(Equal(map[string]any{fieldName: p.Name, "kind": "Backend", "group": backendGVK.Group}))
 		route := envoyObject(aiRouteGVK)
 		Expect(k8sClient.Get(ctx, key, route)).To(Succeed())
 		rules, _, err := unstructured.NestedSlice(route.Object, "spec", "rules")
@@ -181,7 +182,7 @@ var _ = Describe("Publication regression", func() {
 		Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
 		Expect(apimeta.FindStatusCondition(current.Status.Conditions, "Other")).NotTo(BeNil())
 		version := current.ResourceVersion
-		reconcile(r, key)
+		Expect(reconcile(r, key)).To(BeZero())
 		Expect(k8sClient.Get(ctx, key, current)).To(Succeed())
 		Expect(current.ResourceVersion).To(Equal(version))
 		Expect(c.patches).To(Equal(2))
@@ -204,18 +205,26 @@ var _ = Describe("Publication regression", func() {
 		Expect(apimeta.FindStatusCondition(current.Status.Conditions, "Configured").ObservedGeneration).To(Equal(current.Generation))
 	})
 
+	It("defaults the model when spec is omitted", func() {
+		obj := envoyObject(aiv1alpha1.GroupVersion.WithKind("AIPublication"))
+		obj.SetName("missing-spec")
+		obj.SetNamespace("default")
+		Expect(k8sClient.Create(ctx, obj, client.DryRunAll)).To(Succeed())
+		model, found, err := unstructured.NestedString(obj.Object, "spec", "modelName")
+		Expect(err).NotTo(HaveOccurred())
+		Expect(found).To(BeTrue())
+		Expect(model).To(Equal(routingDefaultModel))
+	})
 	for _, gvk := range []schema.GroupVersionKind{backendGVK, aiBackendGVK, aiRouteGVK} {
 		DescribeTable(fmt.Sprintf("refuses to adopt %s", gvk.Kind), func(owner string) {
-			var desired envoyResource
-			for _, res := range publicationResources(p) {
-				if res.gvk == gvk {
-					desired = res
+			var obj *unstructured.Unstructured
+			for _, res := range publicationFixtures(p) {
+				if res.GroupVersionKind() == gvk {
+					obj = res
+					break
 				}
 			}
-			obj := envoyObject(gvk)
-			obj.SetName(p.Name)
-			obj.SetNamespace(p.Namespace)
-			Expect(unstructured.SetNestedMap(obj.Object, desired.spec, "spec")).To(Succeed())
+			Expect(obj).NotTo(BeNil())
 			if owner != "none" {
 				Expect(controllerutil.SetControllerReference(p, obj, r.Scheme)).To(Succeed())
 				refs := obj.GetOwnerReferences()
@@ -225,7 +234,7 @@ var _ = Describe("Publication regression", func() {
 					refs[0].UID = "foreign-uid"
 				case "old":
 					refs[0].UID = "previous-uid"
-				case "kind":
+				case "wrong-kind":
 					refs[0].Kind = "AIWorkload"
 				case "deleting":
 					obj.SetFinalizers([]string{"test.ai.platform.io/hold"})
@@ -247,7 +256,7 @@ var _ = Describe("Publication regression", func() {
 			condition := apimeta.FindStatusCondition(current.Status.Conditions, "Configured")
 			Expect(condition.Status).To(Equal(metav1.ConditionFalse))
 			Expect(condition.Reason).To(Equal("ReconcileError"))
-		}, Entry("unowned", "none"), Entry("foreign owner", "other"), Entry("previous UID", "old"), Entry("wrong kind", "kind"), Entry("deleting object", "deleting"))
+		}, Entry("unowned", "none"), Entry("foreign owner", "other"), Entry("previous UID", "old"), Entry("wrong kind", "wrong-kind"), Entry("deleting object", "deleting"))
 	}
 
 	It("updates its Backend in place, retries conflicts and keeps API defaults and metadata", func() {
