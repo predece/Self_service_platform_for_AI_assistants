@@ -1,0 +1,148 @@
+body:has(dialog[open]) { overflow: hidden; }
+dialog {
+  width: min(520px, calc(100vw - 32px));
+  max-width: none;
+  padding: 0;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  max-height: calc(100dvh - 32px);
+  box-shadow: 0 16px 48px #0004;
+}
+dialog[open], .toast { animation: appear var(--motion); }
+dialog::backdrop { background: rgb(0 0 0 / 60%); }
+dialog.small { width: min(440px, calc(100vw - 32px)); }
+.dialog-content, .dialog-content form { display: flex; flex-direction: column; min-height: 0; }
+.dialog-content { max-height: calc(100dvh - 36px); }
+.dialog-title, .dialog-actions {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px var(--space);
+  gap: 12px;
+}
+.dialog-title { border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+.dialog-title .icon-button { margin-right: -8px; }
+.dialog-body { padding: var(--space); overflow-y: auto; overflow-wrap: anywhere; color: var(--body); }
+.dialog-body fieldset, .dialog-body { display: flex; flex-direction: column; gap: 20px; }
+.dialog-actions { justify-content: flex-end; border-top: 1px solid var(--border); }
+.field { display: flex; flex-direction: column; gap: 8px; min-width: 0; color: var(--body); font-weight: 500; }
+.field-error { font-size: 13px; font-weight: 400; color: var(--error); }
+input:not([type=checkbox]), .select, textarea {
+  background: var(--sidebar);
+  border: 1px solid #343943;
+  border-radius: var(--radius);
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control);
+  padding: 8px 12px;
+  color: var(--text);
+  font-weight: 400;
+  transition: background var(--motion), border-color var(--motion), box-shadow var(--motion);
+}
+input:not([type=checkbox]):hover:enabled, .select:hover, .stepper:hover, textarea:hover { border-color: #535b68; }
+input:not([type=checkbox]):focus, .select:focus-within, .stepper:focus-within, textarea:focus, .composer:focus-within {
+  outline: 0;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px #5be0b319;
+}
+input[readonly], .select:has(select:disabled) { opacity: .7; }
+.select.placeholder, input::placeholder, textarea::placeholder { color: var(--quiet); }
+.select, .stepper, .resource-group h3 { display: flex; align-items: center; gap: 8px; }
+.select { position: relative; justify-content: space-between; overflow-wrap: anywhere; }
+.choice { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; min-width: 0; }
+.choice code { color: var(--muted); }
+.select svg, .resource-group svg { color: var(--muted); }
+.select select { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+.select select:disabled { opacity: 0; cursor: not-allowed; }
+select option { color: var(--text); background: var(--surface); }
+select option:disabled { color: var(--quiet); }
+.stepper {
+  border-radius: var(--radius);
+  border: 1px solid #343943;
+  background: var(--sidebar);
+  gap: 0;
+  padding: 1px;
+  transition: border-color var(--motion), box-shadow var(--motion);
+}
+.stepper .icon-button { width: 32px; }
+.stepper .icon-button svg { width: 16px; }
+.stepper input[type=number], .stepper input[type=number]:focus {
+  text-align: center;
+  appearance: textfield;
+  padding: 0;
+  min-height: 32px;
+  border: 0;
+  box-shadow: none;
+}
+.stepper input::-webkit-inner-spin-button { appearance: none; }
+input:not([type=checkbox])[aria-invalid=true], .select:has([aria-invalid=true]), .stepper:has([aria-invalid=true]) {
+  border-color: var(--error);
+}
+.model-replicas, .pair { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr) 120px; }
+.pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.resource-group { border-top: 1px solid var(--border); padding-top: 16px; }
+.resource-group h3 { font-size: 15px; font-weight: 560; margin-bottom: 12px; color: var(--text); }
+.pair .field { font-size: 13px; color: var(--muted); }
+.pair input { font: 14px var(--mono); }
+
+.notice, .toast {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.notice {
+  font-size: 14px;
+  background: #291a1e;
+  border: 1px solid #51292e;
+  color: #ffb6b6;
+}
+.notice > svg { margin-top: 2px; color: var(--error); }
+.notice button { margin-left: auto; font-weight: 550; text-decoration: underline; text-underline-offset: 3px; }
+.notice summary { cursor: pointer; font-size: 13px; margin-top: 4px; }
+.notice pre { color: var(--body); margin: 8px 0; font-size: 13px; max-height: 16dvh; overflow: auto; }
+.toast {
+  z-index: 5;
+  align-items: center;
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  padding-block: 8px;
+  background: var(--raised);
+  border: 1px solid var(--outline);
+  box-shadow: 0 4px 20px #0003;
+}
+.toast > svg { color: var(--success); }
+.toast .icon-button { margin-right: -8px; }
+.drawer {
+  position: fixed;
+  margin: 0 0 0 auto;
+  width: min(300px, calc(100vw - 32px));
+  max-height: 100dvh;
+  border-radius: 0;
+  border-width: 0 0 0 1px;
+}
+.drawer .dialog-content { height: 100dvh; max-height: none; padding: 0 16px 16px; }
+.drawer .dialog-title { padding: 16px 12px; margin-bottom: 16px; }
+@media (max-width: 540px) {
+  .field input:not([type=checkbox]), .search input, .field select, .chat-controls select { font-size: 16px; }
+  .dialog-content { --space: 16px; }
+  .dialog-title { padding-block: 12px; }
+  .dialog-title h2 { font-size: 18px; }
+  .dialog-body fieldset, .dialog-body { gap: 16px; }
+  .model-replicas { grid-template-columns: 1fr; gap: 16px; }
+  .model-replicas > div.field { display: grid; align-items: center; grid-template-columns: 1fr 132px; }
+  .model-replicas .field-error { grid-column: 1 / -1; }
+  .dialog-actions { gap: 8px; flex-wrap: wrap; }
+  .dialog-actions .button { padding-inline: 12px; }
+  .toast { bottom: 16px; right: 16px; max-width: calc(100% - 32px); }
+  .notice { padding: 12px; gap: 8px; }
+}
+@media (max-width: 390px) {
+  .dialog-actions .button { font-size: 14px; padding-inline: 8px; }
+}
